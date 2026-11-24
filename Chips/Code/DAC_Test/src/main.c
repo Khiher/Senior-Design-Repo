@@ -1,31 +1,60 @@
 /**
  * NUCLEO-L152RE chip controller: DAC bias levels, phase-interpolator stepping,
- * EOM error counting, and a text command interface for a host GUI.
+ * EOM error capture (2 analog inputs stored in RAM), and a text command interface
+ * for a host GUI.
  *
  * Pinout (Arduino header names; all at 3.3 V, level shifters on the chip board):
  *   DAC_A    PA4  A2    analog out, 1.6 V default
  *   DAC_B    PA5  D13   analog out, 0.2 V default (also LED LD2, which is unused)
- *   PI1_UP   PB10 D6    digital out
- *   PI1_DN   PA8  D7    digital out
- *   PI2_UP   PA9  D8    digital out
- *   PI2_DN   PC7  D9    digital out
- *   EOM_ERR  PA1  A1    digital in  (TIM2 gate)
- *   EOM_CLK  PA0  A0    digital in  (TIM2 ETR)   } wire EOM_CLK to BOTH pins
- *            PB6  D10                (TIM4 CH1)  }
+ *   PI1_UP   PB10 D6    digital out  (SHIFT up,   PI 1)
+ *   PI1_DN   PA8  D7    digital out  (SHIFT down, PI 1)
+ *   PI2_UP   PA9  D8    digital out  (SHIFT up,   PI 2)
+ *   PI2_DN   PC7  D9    digital out  (SHIFT down, PI 2)
+ *   EOM1     PA0  A0    analog in   (ADC_IN0, 0..3.3 V)
+ *   EOM2     PA1  A1    analog in   (ADC_IN1, 0..3.3 V)
  *   Host     PA2/PA3    USART2 -> ST-LINK virtual COM port, 115200 8N1
  *
  * Startup: clocks -> PI outputs low -> wait for the chip -> 8 DN pulses on each PI
- *          -> DAC levels -> EOM counters -> "READY" on the serial port.
+ *          -> DAC levels -> EOM ADC -> "READY" on the serial port.
  *
  * Commands (one per line, case-insensitive, replies start with OK or ERR):
  *   ID                  OK CHIPS-CTRL 1.0
- *   STATUS              OK PI1=<pos> PI2=<pos> DACA=<mV> DACB=<mV> ERR=<0|1>
+ *   STATUS              OK PI1=<pos> PI2=<pos> DACA=<mV> DACB=<mV> EOM=<IDLE|BUSY|DONE>
+ *                          STREAM=<period_ms, 0 = off>
  *   UP <1|2> [n]        pulse PI up n times (default 1)       -> OK PI<x>=<pos>
  *   DN <1|2> [n]        pulse PI down n times (default 1)     -> OK PI<x>=<pos>
  *   RST [1|2]           8 DN pulses (both PIs if omitted)     -> OK
- *   EOM [ms]            count errors for ms (default 100)     -> OK <errors> <total>
- *   LVL                 instantaneous EOM_ERR level           -> OK <0|1>
+ *   EOM                 read both EOM inputs now (16-sample average)
+ *                                                             -> OK <eom1_mV> <eom2_mV>
+ *   CAP <rate_hz> <n>   start storing n sample pairs (n <= 8192, rate <= 100 kHz)
+ *                                                             -> OK <actual_rate_hz>
+ *   CAP?                capture progress                      -> OK BUSY <done> <n>
+ *                                                                OK DONE <n> | OK IDLE
+ *   DUMP [start] [cnt]  stored samples in mV: OK <cnt>, then cnt lines
+ *                       "<eom1_mV> <eom2_mV>", then END (defaults: all)
+ *   STATS               over the stored capture
+ *                       -> OK <n> <avg1> <min1> <max1> <avg2> <min2> <max2>  (mV)
  *   DAC <A|B> <mV>      set a DAC output (0..3300 mV)         -> OK <code>
+ *
+ * Manual GPIO control
+ *   PIN <UP1|DN1|UP2|DN2> <0|1>   hold a SHIFT pin low/high (position not tracked)
+ *                                                             -> OK
+ *   WIDTH <high_ns> [low_ns]      SHIFT pulse width, 100 ns .. 1 ms (low defaults to high)
+ *                                                             -> OK <high_ns> <low_ns>
+ *   WIDTH?                        -> OK <high_ns> <low_ns>
+ *
+ * Error counting (a sample is an error when it is above the channel's threshold)
+ *   THR <1|2|ALL> <mV>  set the error threshold (default 1650) -> OK <thr1_mV> <thr2_mV>
+ *   THR?                -> OK <thr1_mV> <thr2_mV>
+ *   ECNT [n] [rate_hz]  one burst (default 1000 @ 100 kHz, n <= 2048)
+ *                       -> OK <n> <err1> <err2> <avg1> <min1> <max1> <avg2> <min2> <max2>
+ *   STREAM <period_ms> [n] [rate_hz]
+ *                       repeat a burst every period_ms and send, unprompted:
+ *                       S <seq> <ms> <n> <err1> <err2> <avg1_mV> <avg2_mV>
+ *                       Lines start with "S " so a GUI can tell them from replies.
+ *                       Other commands keep working while streaming.
+ *   STREAM 0            stop                                  -> OK
+ *
  *   HELP                command list
  */
 #include "stm32l1xx_hal.h"
@@ -41,15 +70,28 @@
 #define DAC_A_DEFAULT_MV    1600u
 #define DAC_B_DEFAULT_MV    200u
 #define CHIP_STARTUP_MS     10u      /* let the chip's clock start before resetting PIs */
-#define EOM_DEFAULT_MS      100u
-#define EOM_MAX_MS          60000u
 #define PI_MAX_PULSES       1000u    /* per command */
 #define LINE_MAX            64
+#define RX_BUF_SIZE         256u     /* power of two */
+#define THR_DEFAULT_MV      1650u
+#define ECNT_DEFAULT_N      1000u
+#define ECNT_DEFAULT_RATE   100000u
+#define STREAM_MIN_GAP_MS   5u       /* extra time per period for sending the line */
 
 DAC_HandleTypeDef  hdac;
 UART_HandleTypeDef huart2;
 
 static uint32_t dac_mv[2];
+static uint32_t thr_mv[2] = { THR_DEFAULT_MV, THR_DEFAULT_MV };
+
+/* Serial RX ring buffer, filled by USART2_IRQHandler */
+static volatile uint8_t  rx_buf[RX_BUF_SIZE];
+static volatile uint32_t rx_head, rx_tail;
+
+/* Streaming */
+static struct {
+    uint32_t period_ms, n, rate, seq, next, t0;
+} stream;
 
 static void clock_init(void);
 static void dac_init(void);
@@ -57,6 +99,10 @@ static uint32_t dac_set_mv(int ch, uint32_t mv);
 static void uart_init(void);
 static void reply(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void handle_line(char *line);
+static uint32_t code_to_mv(uint32_t code) { return (code * VDDA_MV + 2047u) / 4095u; }
+static uint16_t mv_to_code(uint32_t mv)   { uint32_t c = (mv * 4095u + VDDA_MV / 2u) / VDDA_MV;
+                                            return (uint16_t)(c > 4095u ? 4095u : c); }
+static void stream_tick(void);
 void Error_Handler(void);
 
 int main(void)
@@ -81,8 +127,11 @@ int main(void)
     size_t len = 0;
 
     while (1) {
-        if (!(USART2->SR & USART_SR_RXNE)) continue;
-        char c = (char)(USART2->DR & 0xFF);       /* reading DR also clears ORE */
+        eom_poll(NULL);                           /* finishes captures in the background */
+        stream_tick();
+        if (rx_head == rx_tail) continue;
+        char c = (char)rx_buf[rx_tail];
+        rx_tail = (rx_tail + 1u) & (RX_BUF_SIZE - 1u);
 
         if (c == '\r' || c == '\n') {
             if (len) {
@@ -115,15 +164,18 @@ static void handle_line(char *line)
     char *cmd = strtok(line, " \t");
     char *a1  = strtok(NULL, " \t");
     char *a2  = strtok(NULL, " \t");
+    char *a3  = strtok(NULL, " \t");
     if (!cmd) return;
 
     if (!strcmp(cmd, "ID")) {
         reply("OK CHIPS-CTRL 1.0");
 
     } else if (!strcmp(cmd, "STATUS")) {
-        reply("OK PI1=%ld PI2=%ld DACA=%lu DACB=%lu ERR=%d",
+        static const char *const st_name[] = { "IDLE", "BUSY", "DONE" };
+        reply("OK PI1=%ld PI2=%ld DACA=%lu DACB=%lu EOM=%s STREAM=%lu",
               (long)pi_position(1), (long)pi_position(2),
-              (unsigned long)dac_mv[0], (unsigned long)dac_mv[1], eom_err_level());
+              (unsigned long)dac_mv[0], (unsigned long)dac_mv[1], st_name[eom_poll(NULL)],
+              (unsigned long)stream.period_ms);
 
     } else if (!strcmp(cmd, "UP") || !strcmp(cmd, "DN")) {
         int pi = parse_pi(a1);
@@ -145,16 +197,66 @@ static void handle_line(char *line)
         reply("OK");
 
     } else if (!strcmp(cmd, "EOM")) {
-        uint32_t ms = a1 ? strtoul(a1, NULL, 10) : EOM_DEFAULT_MS;
-        uint32_t errors, total;
-        if (ms == 0 || ms > EOM_MAX_MS) { reply("ERR BAD_MS"); return; }
-        eom_status_t st = eom_measure(ms, &errors, &total);
-        if (st == EOM_NO_CLOCK)      reply("ERR NO_CLOCK");
-        else if (st == EOM_OVERFLOW) reply("ERR OVERFLOW");
-        else reply("OK %lu %lu", (unsigned long)errors, (unsigned long)total);
+        uint16_t c1, c2;
+        if (eom_read_now(&c1, &c2) != 0) { reply("ERR BUSY"); return; }
+        reply("OK %lu %lu", (unsigned long)code_to_mv(c1), (unsigned long)code_to_mv(c2));
 
-    } else if (!strcmp(cmd, "LVL")) {
-        reply("OK %d", eom_err_level());
+    } else if (!strcmp(cmd, "CAP")) {
+        uint32_t rate = a1 ? strtoul(a1, NULL, 10) : 0;
+        uint32_t n    = a2 ? strtoul(a2, NULL, 10) : 0;
+        uint32_t actual;
+        int r = eom_start(rate, n, &actual);
+        if      (r == -1) reply("ERR BUSY");
+        else if (r == -2) reply("ERR BAD_RATE");
+        else if (r == -3) reply("ERR BAD_COUNT");
+        else if (r != 0)  reply("ERR ADC");
+        else              reply("OK %lu", (unsigned long)actual);
+
+    } else if (!strcmp(cmd, "CAP?")) {
+        uint32_t done;
+        eom_state_t st = eom_poll(&done);
+        if (st == EOM_BUSY) {
+            reply("OK BUSY %lu %lu", (unsigned long)done, (unsigned long)eom_requested());
+        } else if (st == EOM_DONE) {
+            reply("OK DONE %lu", (unsigned long)eom_count());
+        } else {
+            reply("OK IDLE");
+        }
+
+    } else if (!strcmp(cmd, "DUMP")) {
+        uint32_t n = eom_count();
+        uint32_t start = a1 ? strtoul(a1, NULL, 10) : 0;
+        uint32_t cnt   = a2 ? strtoul(a2, NULL, 10) : n;
+        if (!n)                       { reply("ERR NO_DATA"); return; }
+        if (start >= n)               { reply("ERR BAD_START"); return; }
+        if (cnt > n - start) cnt = n - start;
+        reply("OK %lu", (unsigned long)cnt);
+        for (uint32_t i = start; i < start + cnt; i++) {
+            uint16_t c1, c2;
+            eom_sample(i, &c1, &c2);
+            reply("%lu %lu", (unsigned long)code_to_mv(c1), (unsigned long)code_to_mv(c2));
+        }
+        reply("END");
+
+    } else if (!strcmp(cmd, "STATS")) {
+        uint32_t n = eom_count();
+        uint32_t sum[2] = {0, 0};
+        uint16_t mn[2] = {0xFFFF, 0xFFFF}, mx[2] = {0, 0};
+        if (!n) { reply("ERR NO_DATA"); return; }
+        for (uint32_t i = 0; i < n; i++) {
+            uint16_t c[2];
+            eom_sample(i, &c[0], &c[1]);
+            for (int k = 0; k < 2; k++) {
+                sum[k] += c[k];
+                if (c[k] < mn[k]) mn[k] = c[k];
+                if (c[k] > mx[k]) mx[k] = c[k];
+            }
+        }
+        reply("OK %lu %lu %lu %lu %lu %lu %lu", (unsigned long)n,
+              (unsigned long)code_to_mv((sum[0] + n / 2) / n),
+              (unsigned long)code_to_mv(mn[0]), (unsigned long)code_to_mv(mx[0]),
+              (unsigned long)code_to_mv((sum[1] + n / 2) / n),
+              (unsigned long)code_to_mv(mn[1]), (unsigned long)code_to_mv(mx[1]));
 
     } else if (!strcmp(cmd, "DAC")) {
         int ch = (a1 && a1[0] == 'A' && !a1[1]) ? 0 : (a1 && a1[0] == 'B' && !a1[1]) ? 1 : -1;
@@ -163,8 +265,74 @@ static void handle_line(char *line)
         if (mv > VDDA_MV)  { reply("ERR BAD_MV"); return; }
         reply("OK %lu", (unsigned long)dac_set_mv(ch, mv));
 
+    } else if (!strcmp(cmd, "PIN")) {
+        static const char *const names[] = { "UP1", "DN1", "UP2", "DN2" };
+        int idx = -1;
+        for (int i = 0; i < 4 && a1; i++) if (!strcmp(a1, names[i])) idx = i;
+        if (idx < 0 || !a2 || (strcmp(a2, "0") && strcmp(a2, "1"))) {
+            reply("ERR USAGE: PIN <UP1|DN1|UP2|DN2> <0|1>"); return;
+        }
+        pi_set_pin(idx / 2 + 1, (idx % 2) == 0, a2[0] == '1');
+        reply("OK");
+
+    } else if (!strcmp(cmd, "WIDTH") || !strcmp(cmd, "WIDTH?")) {
+        uint32_t h, l;
+        if (cmd[5] != '?') {
+            if (!a1) { reply("ERR USAGE: WIDTH <high_ns> [low_ns]"); return; }
+            h = strtoul(a1, NULL, 10);
+            l = a2 ? strtoul(a2, NULL, 10) : h;
+            if (pi_set_width(h, l) != 0) { reply("ERR BAD_WIDTH"); return; }
+        }
+        pi_get_width(&h, &l);
+        reply("OK %lu %lu", (unsigned long)h, (unsigned long)l);
+
+    } else if (!strcmp(cmd, "THR") || !strcmp(cmd, "THR?")) {
+        if (cmd[3] != '?') {
+            int ch = !a1 ? -1 : !strcmp(a1, "1") ? 0 : !strcmp(a1, "2") ? 1 : !strcmp(a1, "ALL") ? 2 : -1;
+            if (ch < 0 || !a2) { reply("ERR USAGE: THR <1|2|ALL> <mV>"); return; }
+            uint32_t mv = strtoul(a2, NULL, 10);
+            if (mv > VDDA_MV)  { reply("ERR BAD_MV"); return; }
+            if (ch != 1) thr_mv[0] = mv;
+            if (ch != 0) thr_mv[1] = mv;
+        }
+        reply("OK %lu %lu", (unsigned long)thr_mv[0], (unsigned long)thr_mv[1]);
+
+    } else if (!strcmp(cmd, "ECNT")) {
+        uint32_t n    = a1 ? strtoul(a1, NULL, 10) : ECNT_DEFAULT_N;
+        uint32_t rate = a2 ? strtoul(a2, NULL, 10) : ECNT_DEFAULT_RATE;
+        uint16_t thr[2] = { mv_to_code(thr_mv[0]), mv_to_code(thr_mv[1]) };
+        eom_burst_t b;
+        int r = eom_burst(n, rate, thr, &b);
+        if      (r == -1) reply("ERR BUSY");
+        else if (r == -2) reply("ERR BAD_ARGS");
+        else if (r != 0)  reply("ERR ADC");
+        else reply("OK %lu %lu %lu %lu %lu %lu %lu %lu %lu", (unsigned long)b.n,
+                   (unsigned long)b.errors[0], (unsigned long)b.errors[1],
+                   (unsigned long)code_to_mv(b.avg[0]), (unsigned long)code_to_mv(b.min[0]),
+                   (unsigned long)code_to_mv(b.max[0]),
+                   (unsigned long)code_to_mv(b.avg[1]), (unsigned long)code_to_mv(b.min[1]),
+                   (unsigned long)code_to_mv(b.max[1]));
+
+    } else if (!strcmp(cmd, "STREAM")) {
+        uint32_t period = (a1 && strcmp(a1, "OFF")) ? strtoul(a1, NULL, 10) : 0;
+        uint32_t n      = a2 ? strtoul(a2, NULL, 10) : ECNT_DEFAULT_N;
+        uint32_t rate   = a3 ? strtoul(a3, NULL, 10) : ECNT_DEFAULT_RATE;
+        if (period == 0) { stream.period_ms = 0; reply("OK"); return; }
+        if (n == 0 || n > EOM_BURST_MAX || rate == 0 || rate > EOM_MAX_RATE_HZ) {
+            reply("ERR BAD_ARGS"); return;
+        }
+        uint32_t burst_ms = (n * 1000u + rate - 1u) / rate;
+        if (period < burst_ms + STREAM_MIN_GAP_MS) {
+            reply("ERR PERIOD_TOO_SHORT %lu", (unsigned long)(burst_ms + STREAM_MIN_GAP_MS));
+            return;
+        }
+        stream.n = n; stream.rate = rate; stream.seq = 0;
+        stream.t0 = stream.next = HAL_GetTick();
+        stream.period_ms = period;
+        reply("OK");
+
     } else if (!strcmp(cmd, "HELP")) {
-        reply("OK ID STATUS UP DN RST EOM LVL DAC");
+        reply("OK ID STATUS UP DN RST EOM CAP CAP? DUMP STATS DAC PIN WIDTH THR ECNT STREAM");
 
     } else {
         reply("ERR UNKNOWN");
@@ -183,6 +351,25 @@ static void reply(const char *fmt, ...)
     buf[n++] = '\r';
     buf[n++] = '\n';
     HAL_UART_Transmit(&huart2, (uint8_t *)buf, (uint16_t)n, 100);
+}
+
+/* --------------------------------------------------------------- stream */
+
+static void stream_tick(void)
+{
+    if (!stream.period_ms) return;
+    uint32_t now = HAL_GetTick();
+    if ((int32_t)(now - stream.next) < 0) return;
+    stream.next += stream.period_ms;
+    if ((int32_t)(now - stream.next) >= 0) stream.next = now + stream.period_ms;  /* fell behind */
+
+    uint16_t thr[2] = { mv_to_code(thr_mv[0]), mv_to_code(thr_mv[1]) };
+    eom_burst_t b;
+    if (eom_burst(stream.n, stream.rate, thr, &b) != 0) return;   /* CAP running: skip */
+    reply("S %lu %lu %lu %lu %lu %lu %lu", (unsigned long)stream.seq++,
+          (unsigned long)(now - stream.t0), (unsigned long)b.n,
+          (unsigned long)b.errors[0], (unsigned long)b.errors[1],
+          (unsigned long)code_to_mv(b.avg[0]), (unsigned long)code_to_mv(b.avg[1]));
 }
 
 /* ------------------------------------------------------------------ DAC */
@@ -242,6 +429,21 @@ static void uart_init(void)
     huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
     huart2.Init.OverSampling = UART_OVERSAMPLING_16;
     if (HAL_UART_Init(&huart2) != HAL_OK) Error_Handler();
+
+    /* RX by interrupt into the ring buffer; TX stays blocking (HAL_UART_Transmit) */
+    __HAL_UART_ENABLE_IT(&huart2, UART_IT_RXNE);
+    HAL_NVIC_SetPriority(USART2_IRQn, 1, 0);
+    HAL_NVIC_EnableIRQ(USART2_IRQn);
+}
+
+void USART2_IRQHandler(void)
+{
+    uint32_t sr = USART2->SR;
+    if (sr & (USART_SR_RXNE | USART_SR_ORE)) {
+        uint8_t c = (uint8_t)USART2->DR;            /* SR then DR read clears ORE too */
+        uint32_t next = (rx_head + 1u) & (RX_BUF_SIZE - 1u);
+        if (next != rx_tail) { rx_buf[rx_head] = c; rx_head = next; }  /* drop if full */
+    }
 }
 
 void HAL_UART_MspInit(UART_HandleTypeDef *h)

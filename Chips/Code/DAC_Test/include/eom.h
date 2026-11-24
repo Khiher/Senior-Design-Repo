@@ -1,32 +1,42 @@
 /**
- * EOM error counter, clocked by the chip's 100 MHz / 16 = 6.25 MHz clock.
+ * EOM error capture: two analog inputs sampled by the ADC and stored in MCU RAM.
  *
- *   EOM_ERR -> PA1  -> Arduino A1  (TIM2_CH2, gate)
- *   EOM_CLK -> PA0  -> Arduino A0  (TIM2_ETR, counts error cycles)
- *           -> PB6  -> Arduino D10 (TIM4_CH1, counts all cycles)
- *   EOM_CLK must be wired to BOTH A0 and D10.
+ *   EOM1 -> PA0 -> Arduino A0 (ADC_IN0)
+ *   EOM2 -> PA1 -> Arduino A1 (ADC_IN1)
+ *   Range 0 .. VDDA (3.3 V). Source impedance should be <= ~6.8 kOhm (48-cycle
+ *   sampling, DS10002 Table 57); buffer the signals if they're higher impedance.
  *
- * TIM2 runs in external clock mode 2 (ETR = EOM_CLK) combined with gated slave mode
- * (gate = EOM_ERR): it counts clock edges while the error line is high, i.e. the
- * number of error cycles. TIM4 counts every clock edge in the same window.
- *
- * Edges are counted on the FALLING edge of EOM_CLK, the middle of each error bit,
- * assuming the chip changes EOM_ERR on the rising edge. Flip EOM_CLK_FALLING in eom.c
- * if it's the other way round.
+ * A capture samples both inputs as a pair at a fixed rate (TIM6 triggers the ADC,
+ * DMA writes the results), so the CPU and the command interface stay responsive.
+ * Samples are raw 12-bit codes; mV = code * VDDA_MV / 4095.
+ * The buffer lives in RAM, so it's lost on reset or power-off.
  */
 #ifndef EOM_H
 #define EOM_H
 
 #include <stdint.h>
 
-typedef enum {
-    EOM_OK = 0,
-    EOM_NO_CLOCK = -1,    /* no EOM_CLK edges seen during the window */
-    EOM_OVERFLOW = -2,    /* clock faster than expected, a chunk wrapped 16 bits */
-} eom_status_t;
+#define EOM_MAX_SAMPLES   8192u     /* per channel (32 KB of RAM for both) */
+#define EOM_MAX_RATE_HZ   100000u   /* sample pairs per second */
 
-void         eom_init(void);
-eom_status_t eom_measure(uint32_t ms, uint32_t *errors, uint32_t *total);
-int          eom_err_level(void);   /* instantaneous EOM_ERR pin level, 0 or 1 */
+typedef enum { EOM_IDLE, EOM_BUSY, EOM_DONE } eom_state_t;
+
+void        eom_init(void);
+int         eom_start(uint32_t rate_hz, uint32_t n, uint32_t *actual_hz);  /* 0 = ok */
+eom_state_t eom_poll(uint32_t *done);          /* call from the main loop */
+uint32_t    eom_count(void);                   /* samples per channel in the buffer */
+uint32_t    eom_requested(void);               /* n of the current/last capture */
+void        eom_sample(uint32_t i, uint16_t *ch1, uint16_t *ch2);
+int         eom_read_now(uint16_t *ch1, uint16_t *ch2);  /* blocking ~0.5 ms average, 0 = ok */
+
+/* Burst: n sample pairs at rate_hz into a separate buffer (stored capture untouched).
+ * A sample counts as an error when it is above thr_code[ch]. Blocking, n/rate long. */
+#define EOM_BURST_MAX     2048u
+typedef struct {
+    uint32_t n;
+    uint32_t errors[2];
+    uint16_t avg[2], min[2], max[2];
+} eom_burst_t;
+int         eom_burst(uint32_t n, uint32_t rate_hz, const uint16_t thr_code[2], eom_burst_t *out);
 
 #endif

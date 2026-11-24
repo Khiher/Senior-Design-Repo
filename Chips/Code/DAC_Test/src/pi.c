@@ -1,11 +1,13 @@
 #include "pi.h"
 #include "stm32l1xx_hal.h"
 
-/* Pulse timing. 100 MHz clock -> 10 ns period; 500 ns gives the chip's synchronizer
- * 50 clocks of margin. Interrupts can only stretch these, which is harmless for an
+/* Pulse timing. Interrupts can only stretch these, which is harmless for an
  * edge-triggered input. */
-#define PULSE_HIGH_NS  500u
+#define PULSE_HIGH_NS  500u     /* defaults; change at runtime with pi_set_width() */
 #define PULSE_LOW_NS   500u
+
+static uint32_t high_ns = PULSE_HIGH_NS;
+static uint32_t low_ns  = PULSE_LOW_NS;
 
 typedef struct { GPIO_TypeDef *port; uint16_t pin; } pin_t;
 
@@ -25,9 +27,9 @@ static void pulse(const pin_t *p, uint32_t n)
 {
     while (n--) {
         p->port->BSRR = p->pin;                       /* high */
-        delay_ns(PULSE_HIGH_NS);
+        delay_ns(high_ns);
         p->port->BSRR = (uint32_t)p->pin << 16;       /* low  */
-        delay_ns(PULSE_LOW_NS);
+        delay_ns(low_ns);
     }
 }
 
@@ -80,4 +82,26 @@ void pi_reset(int pi)
 int32_t pi_position(int pi)
 {
     return (pi < 1 || pi > PI_COUNT) ? 0 : position[pi - 1];
+}
+
+void pi_set_pin(int pi, int up, int level)
+{
+    if (pi < 1 || pi > PI_COUNT) return;
+    const pin_t *p = up ? &up_pin[pi - 1] : &dn_pin[pi - 1];
+    p->port->BSRR = level ? p->pin : ((uint32_t)p->pin << 16);
+}
+
+int pi_set_width(uint32_t h, uint32_t l)
+{
+    if (h < PI_WIDTH_MIN_NS || h > PI_WIDTH_MAX_NS ||
+        l < PI_WIDTH_MIN_NS || l > PI_WIDTH_MAX_NS) return -1;
+    high_ns = h;
+    low_ns = l;
+    return 0;
+}
+
+void pi_get_width(uint32_t *h, uint32_t *l)
+{
+    *h = high_ns;
+    *l = low_ns;
 }
