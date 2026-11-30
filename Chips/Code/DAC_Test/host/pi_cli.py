@@ -15,7 +15,8 @@ Commands (shell or one-shot):
     goto <pi> <pos>         step to position 0..7
     reset [pi]              8 DN pulses, position = 0 (both PIs if omitted)
     jog <pi>                single keys: k/j = up/down, 0-7 = go to, r = reset, q = quit
-    eom [ms]                count EOM errors for ms (default 100)
+    eom [ms]                count EOM errors for ms (default 100):
+                            errors = 16 x EOM_ERR edges, ratio = errors / clock cycles
     dac <A|B> <mV>          set a DAC output
     raw <text>              send a firmware command verbatim
     help, quit
@@ -100,8 +101,8 @@ class Board:
 
     # ---- other firmware features ----------------------------------------
     def eom(self, ms):
-        errors, total = (int(x) for x in self.cmd(f"EOM {ms}", timeout=ms / 1000 + 2).split())
-        return errors, total
+        errors, cycles = (int(x) for x in self.cmd(f"EOM {ms}", timeout=ms / 1000 + 2).split())
+        return errors, cycles
 
     def dac(self, ch, mv):
         return int(self.cmd(f"DAC {ch} {mv}"))
@@ -228,9 +229,11 @@ def run(board, argv):
         jog(board, parse_pi(args[0]))
     elif c == "eom":
         ms = parse_int(args[0], "ms") if args else 100
-        errors, total = board.eom(ms)
-        ber = errors / total if total else float("nan")
-        print(f"{errors} errors / {total} cycles  (error ratio {ber:.3e})")
+        errors, cycles = board.eom(ms)
+        print(f"{errors} errors / {cycles} clock cycles in {ms} ms  (error ratio {errors / cycles:.3e}, "
+              f"clock ~{cycles / ms / 1e3:.3g} MHz)")
+        if errors == 0:
+            print(f"  no errors: ratio below ~{16 / cycles:.1e} (one EOM_ERR edge = 16 errors)")
     elif c == "dac":
         if len(args) != 2 or args[0].upper() not in ("A", "B"):
             raise CommandError("usage: dac <A|B> <mV>")

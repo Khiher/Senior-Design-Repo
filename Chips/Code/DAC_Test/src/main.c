@@ -9,9 +9,8 @@
  *   PI1_DN   PA8  D7    digital out
  *   PI2_UP   PA9  D8    digital out
  *   PI2_DN   PC7  D9    digital out
- *   EOM_ERR  PA1  A1    digital in  (TIM2 gate)
- *   EOM_CLK  PA0  A0    digital in  (TIM2 ETR)   } wire EOM_CLK to BOTH pins
- *            PB6  D10                (TIM4 CH1)  }
+ *   EOM_ERR  PA1  A1    digital in  (TIM5 CH2: one cycle per 16 errors)
+ *   EOM_CLK  PA0  A0    digital in  (TIM2 ETR: chip clock, frequency may vary)
  *   Host     PA2/PA3    USART2 -> ST-LINK virtual COM port, 115200 8N1
  *
  * Startup: clocks -> PI outputs low -> wait for the chip -> 8 DN pulses on each PI
@@ -25,7 +24,8 @@
  *                       Each PI has 8 positions (0..7). Moves stop at the ends, so the
  *                       reply may show fewer steps than requested.
  *   RST [1|2]           8 DN pulses (both PIs if omitted)     -> OK
- *   EOM [ms]            count errors for ms (default 100)     -> OK <errors> <total>
+ *   EOM [ms]            count for ms (default 100)            -> OK <errors> <clock cycles>
+ *                       errors = 16 x EOM_ERR edges; error ratio = errors / cycles
  *   LVL                 instantaneous EOM_ERR level           -> OK <0|1>
  *   DAC <A|B> <mV>      set a DAC output (0..3300 mV)         -> OK <code>
  *   HELP                command list
@@ -57,6 +57,7 @@ static void clock_init(void);
 static void dac_init(void);
 static uint32_t dac_set_mv(int ch, uint32_t mv);
 static void uart_init(void);
+static char *u64_str(char *buf, uint64_t v);
 static void reply(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void handle_line(char *line);
 void Error_Handler(void);
@@ -148,12 +149,11 @@ static void handle_line(char *line)
 
     } else if (!strcmp(cmd, "EOM")) {
         uint32_t ms = a1 ? strtoul(a1, NULL, 10) : EOM_DEFAULT_MS;
-        uint32_t errors, total;
+        uint64_t errors, cycles;
+        char e[24], c[24];
         if (ms == 0 || ms > EOM_MAX_MS) { reply("ERR BAD_MS"); return; }
-        eom_status_t st = eom_measure(ms, &errors, &total);
-        if (st == EOM_NO_CLOCK)      reply("ERR NO_CLOCK");
-        else if (st == EOM_OVERFLOW) reply("ERR OVERFLOW");
-        else reply("OK %lu %lu", (unsigned long)errors, (unsigned long)total);
+        if (eom_measure(ms, &errors, &cycles) == EOM_NO_CLOCK) { reply("ERR NO_CLOCK"); return; }
+        reply("OK %s %s", u64_str(e, errors), u64_str(c, cycles));
 
     } else if (!strcmp(cmd, "LVL")) {
         reply("OK %d", eom_err_level());
@@ -171,6 +171,17 @@ static void handle_line(char *line)
     } else {
         reply("ERR UNKNOWN");
     }
+}
+
+/* newlib-nano printf has no %llu */
+static char *u64_str(char *buf, uint64_t v)
+{
+    char tmp[21];
+    int n = 0;
+    do { tmp[n++] = (char)('0' + v % 10u); v /= 10u; } while (v);
+    for (int i = 0; i < n; i++) buf[i] = tmp[n - 1 - i];
+    buf[n] = '\0';
+    return buf;
 }
 
 static void reply(const char *fmt, ...)
