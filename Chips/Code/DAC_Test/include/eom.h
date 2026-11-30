@@ -1,42 +1,40 @@
 /**
- * EOM error capture: two analog inputs sampled by the ADC and stored in MCU RAM.
+ * EOM error counter.
  *
- *   EOM1 -> PA0 -> Arduino A0 (ADC_IN0)
- *   EOM2 -> PA1 -> Arduino A1 (ADC_IN1)
- *   Range 0 .. VDDA (3.3 V). Source impedance should be <= ~6.8 kOhm (48-cycle
- *   sampling, DS10002 Table 57); buffer the signals if they're higher impedance.
+ * The chip's eye-opening monitor divides its error count by 16: EOM_ERR makes one
+ * cycle per 16 errors, so its frequency is the error rate / 16. EOM_CLK is the
+ * chip's clock, whose frequency may change; the error ratio is
  *
- * A capture samples both inputs as a pair at a fixed rate (TIM6 triggers the ADC,
- * DMA writes the results), so the CPU and the command interface stay responsive.
- * Samples are raw 12-bit codes; mV = code * VDDA_MV / 4095.
- * The buffer lives in RAM, so it's lost on reset or power-off.
+ *     errors / clock cycles = 16 * EOM_ERR edges / EOM_CLK cycles
+ *
+ * Both are counted over the same window, so the window length and the clock
+ * frequency cancel out.
+ *
+ *   EOM_ERR -> PA1 -> Arduino A1  (TIM5_CH2, 32-bit, counts rising edges)
+ *   EOM_CLK -> PA0 -> Arduino A0  (TIM2_ETR, /8 prescaler, counts clock cycles)
+ *   PB6 / D10 is no longer used; a wire left there does no harm.
+ *
+ * Limits (32 MHz timer clock): EOM_CLK up to ~60 MHz (the ETR input after /8 must stay
+ * under 8 MHz); EOM_ERR high and low times of at least ~70 ns each, i.e. up to
+ * ~7 MHz for a square wave. Clock cycles are counted in steps of 8, and the /16
+ * divider in the chip is not reset per window, so each reading is +-8 cycles and
+ * +-15 errors.
  */
 #ifndef EOM_H
 #define EOM_H
 
 #include <stdint.h>
 
-#define EOM_MAX_SAMPLES   8192u     /* per channel (32 KB of RAM for both) */
-#define EOM_MAX_RATE_HZ   100000u   /* sample pairs per second */
+typedef enum {
+    EOM_OK = 0,
+    EOM_NO_CLOCK = -1,    /* no EOM_CLK edges seen during the window */
+} eom_status_t;
 
-typedef enum { EOM_IDLE, EOM_BUSY, EOM_DONE } eom_state_t;
+#define EOM_ERR_DIV  16u  /* errors per EOM_ERR cycle */
+#define EOM_CLK_DIV   8u  /* TIM2 ETR prescaler */
 
-void        eom_init(void);
-int         eom_start(uint32_t rate_hz, uint32_t n, uint32_t *actual_hz);  /* 0 = ok */
-eom_state_t eom_poll(uint32_t *done);          /* call from the main loop */
-uint32_t    eom_count(void);                   /* samples per channel in the buffer */
-uint32_t    eom_requested(void);               /* n of the current/last capture */
-void        eom_sample(uint32_t i, uint16_t *ch1, uint16_t *ch2);
-int         eom_read_now(uint16_t *ch1, uint16_t *ch2);  /* blocking ~0.5 ms average, 0 = ok */
-
-/* Burst: n sample pairs at rate_hz into a separate buffer (stored capture untouched).
- * A sample counts as an error when it is above thr_code[ch]. Blocking, n/rate long. */
-#define EOM_BURST_MAX     2048u
-typedef struct {
-    uint32_t n;
-    uint32_t errors[2];
-    uint16_t avg[2], min[2], max[2];
-} eom_burst_t;
-int         eom_burst(uint32_t n, uint32_t rate_hz, const uint16_t thr_code[2], eom_burst_t *out);
+void         eom_init(void);
+eom_status_t eom_measure(uint32_t ms, uint64_t *errors, uint64_t *cycles);
+int          eom_err_level(void);   /* instantaneous EOM_ERR pin level, 0 or 1 */
 
 #endif
