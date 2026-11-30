@@ -138,7 +138,7 @@ if nargin > 3 && Irev > 0
     mag = yig_magnet_step(0, P);
 end
 B = P.gap.B_pass + P.gap.Bmax*mag(1);
-f = P.yig.gamma*abs(B) + P.yig.f_anis;
+f = yig_f_of_B(B, P);
 end
 
 function Ipk = pulse_peak(P, V)

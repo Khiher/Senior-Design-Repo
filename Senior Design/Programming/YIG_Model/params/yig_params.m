@@ -82,13 +82,33 @@ P.gap.tau_eddy = 100e-6;% eddy-current lag in pole pieces [s]  (placeholder; set
                         %  settle time after a write, so it dominates response time)
 
 %% ---------------- YIG resonator / filter ------------------------------
-%  Centre frequency (vendor): fc [MHz] = 2.8 * B [G] + 2217.
+%  Centre frequency vs gap field, see plant/yig_f_of_B.m:
+%    curve 1: vendor straight line  fc [MHz] = 2.8 * B [G] + 2217
+%    curve 2: MSSW physics  f = gamma*sqrt(H*(H + 4*pi*Ms)), H = B + B0 (default)
+%  Curve 2 is the shape thin-film MSSW filters follow (Du et al. 2025), with
+%  YIG's 4*pi*Ms = 1780 G. The field inside the YIG is not the field the
+%  vendor's formula refers to (Du et al.'s gaussmeter readings were off by
+%  ~100 G too), so a scale Bscale and offset B0 are fitted below so the curve
+%  follows the vendor line over this device's LUT range. What is left is the
+%  bend (tens of MHz), which a straight-line Hall calibration gets wrong.
+%  The vendor line alone cannot pin the bend down; measure the real curve
+%  (Hall reading vs VNA centre frequency at many points) and refit Meff.
 %  The passband shape below is a rough stand-in. The vendor says a real
 %  YIG response needs FEM (e.g. HFSS); only the detector reading y(4) uses
 %  it, the controller tunes on the centre frequency.
 P.yig.gamma   = 28.0e9; % 2.8 MHz/G = 28 GHz/T [Hz/T]            (vendor)
 P.yig.f_anis  = 2.217e9;% frequency offset at B = 0 [Hz]         (vendor)
 P.yig.tc_anis = 0;      % its tempco [Hz/degC]
+P.yig.curve   = 2;      % 1 = vendor straight line, 2 = MSSW curve
+P.yig.Meff    = 0.178;  % 4*pi*Ms of YIG [T] (1780 G)          (literature; PLACEHOLDER for the bend)
+P.yig.Bscale  = 1;      % internal field per vendor field [-]  (fitted just below)
+P.yig.B0      = 0;      % internal-field offset [T]            (fitted just below)
+fv = linspace(min(dev.f), max(dev.f), 50);            % LUT range
+Bv = (fv - P.yig.f_anis)/P.yig.gamma;                 % vendor line's field
+Hv = @(x) max(x(1)*Bv + x(2), 0);
+x = fminsearch(@(x) sum((P.yig.gamma*sqrt(Hv(x).*(Hv(x) + P.yig.Meff)) - fv).^2), [1 0], ...
+               optimset('TolX', 1e-10, 'TolFun', 1, 'MaxFunEvals', 4000));
+P.yig.Bscale = x(1);  P.yig.B0 = x(2);
 P.yig.BW      = 30e6;   % 3 dB bandwidth [Hz]                     (placeholder shape)
 P.yig.nstage  = 2;      % number of resonator stages              (placeholder shape)
 P.yig.IL_dB   = 4;      % insertion loss at centre [dB]
@@ -180,7 +200,9 @@ P.ctrl.t_wake    = 20e-3; % wake-up period in standby [s] (placeholder; real dri
 P.ctrl.t_hall_on = 50e-6; % Hall power-up settle before readings are trusted [s]
 % Hall -> frequency conversion (filled in by yig_calibrate_hall)
 P.ctrl.hall_tc_comp = -350e-6; % gain tempco the firmware assumes (datasheet typical) [1/degC]
-P.ctrl.hall_a = 1;  P.ctrl.hall_b = 0;  P.ctrl.T_cal = P.T0;
+P.ctrl.hall_p = [0 1 0];      % f^2 [GHz^2] = polyval(hall_p, Hall reading [mT])
+P.ctrl.T_cal  = P.T0;
+P.ctrl.trim_k = [0 P.trim.kB*P.yig.gamma];  % trim gain [Hz/A] = polyval(trim_k, f in GHz)
 % Initial write-voltage table = the device LUT. Refined online after every write.
 P.ctrl.cal_f = P.lut.f;   % [Hz]  (must be increasing)
 P.ctrl.cal_V = P.lut.V;   % [V]

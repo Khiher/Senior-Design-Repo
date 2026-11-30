@@ -93,7 +93,9 @@ end
 Tc = P.sim.Tc;
 timer = timer + Tc;
 fire_out = 0;
-trim_gain  = P.trim.kB*P.yig.gamma;          % [Hz/A]
+% trim gain [Hz/A] at this frequency, from the bench calibration (it falls
+% with frequency because the MSSW curve flattens)
+trim_gain  = polyval(P.ctrl.trim_k, f_act/1e9);
 trim_range = P.trim.Imax*trim_gain;          % [Hz]
 
 busy = y(6);  ready = y(7);
@@ -338,9 +340,11 @@ end
 
 %% ======================================================================
 function f = hall_to_f(B_hall, T, P)
-% firmware conversion: temperature-compensate the gain, apply the bench cal
+% firmware conversion: temperature-compensate the gain, then the bench
+% calibration: f^2 is quadratic in the reading (exact for both the MSSW
+% curve and a straight line), f is not linear in it
 Bc = B_hall / (1 + P.ctrl.hall_tc_comp*(T - P.ctrl.T_cal));
-f  = P.ctrl.hall_a*Bc + P.ctrl.hall_b;
+f  = sqrt(max(polyval(P.ctrl.hall_p, Bc*1e3), 0))*1e9;
 end
 
 function [mode, timer, iter, has_lo, has_hi, has_prev, integ, V_k, dVdf, trim_on, aim_bias] = ...

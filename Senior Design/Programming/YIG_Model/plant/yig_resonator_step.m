@@ -7,7 +7,7 @@ function res = yig_resonator_step(drv, mag, u, env, P)
 %   u   : controller command, u(6) = probe-tone frequency [Hz]
 %   env : [T_degC; B_dist_T]   temperature and stray-field disturbance
 %
-%   res : [f0; B_gap; P_out_dBm]
+%   res : [f0; B_gap; P_out_dBm]   (f0 from plant/yig_f_of_B.m)
 %         f0        true filter centre frequency [Hz]
 %         B_gap     gap flux density at the YIG sphere [T]
 %         P_out_dBm power at the filter output for the probe tone [dBm]
@@ -25,7 +25,7 @@ if isempty(B_lag)
 end
 B_lag = B_lag + P.sim.Ts/P.gap.tau_eddy*(B_src - B_lag);   % eddy-current lag
 
-f0 = P.yig.gamma*abs(B_lag) + P.yig.f_anis + P.yig.tc_anis*(T - P.T0);
+f0 = yig_f_of_B(B_lag, P) + P.yig.tc_anis*(T - P.T0);
 
 x = 2*(u(6) - f0)/P.yig.BW;
 P_out = P.yig.Pin_dBm - P.yig.IL_dB - 10*log10(1 + abs(x)^(2*P.yig.nstage));

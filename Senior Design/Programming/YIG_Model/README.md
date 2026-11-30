@@ -144,7 +144,24 @@ saturate the magnet, which is what makes a LUT valid. The fit takes about
 20 s and prints a table of LUT vs model frequency. Typical results: under
 3 MHz RMS for the new-passive boards, about 34 MHz RMS for the old passive.
 
-The centre frequency follows the vendor formula fc [MHz] = 2.8·B [G] + 2217.
+### Frequency vs field
+
+The vendor gives a straight line, fc [MHz] = 2.8·B [G] + 2217. Thin-film MSSW
+filters actually follow a curve, f = γ·√(H(H + 4πMs)) with γ = 2.8 MHz/G and
+4πMs = 1780 G for YIG (Du et al., arXiv 2505.09845), which is steeper at low
+field (~3.4 MHz/G near 4 GHz) than at high field (~2.85 MHz/G at 13 GHz).
+`plant/yig_f_of_B.m` uses that curve by default (`P.yig.curve = 2`; 1 = the
+vendor line). The field H inside the YIG is mapped from the vendor's field
+with a scale and offset (`P.yig.Bscale`, `P.yig.B0`) fitted so the curve
+follows the vendor line over each board's LUT range; it stays within about
+85 MHz of it. The vendor line alone cannot pin down the bend, so 4πMs is a
+**placeholder** until the curve is measured (Hall reading vs VNA centre
+frequency at many points).
+
+Why it matters: a straight-line Hall calibration is off by up to 157 MHz
+(PCB1) to 424 MHz (old passive) across the tuning range, and with it most
+PCB1 targets never settle. See the Hall calibration section below.
+
 The filter passband shape is only a rough stand-in. The vendor notes that a
 real YIG response needs FEM (e.g. HFSS). Only the detector reading `y(4)`
 uses it; the controller tunes on the centre frequency.
@@ -212,7 +229,7 @@ The **YIG Plant** subsystem runs every `Ts` (1 µs):
 |---|---|---|
 | Pulse Driver | `plant/yig_driver_step.m` | Constant-current charger (with a charge-voltage error at firing), storage cap, and H-bridge into the main coil. The bridge turns off at the natural current peak or at `I_lim`, then the body diodes recover energy back into the cap. Also models the trim-coil current loop. |
 | AlNiCo Magnet | `plant/yig_magnet_step.m` | Preisach hysteresis (Everett table plus wipe-out memory) with the gap's self-demagnetising field, solved implicitly each step |
-| Gap Field and YIG Filter | `plant/yig_resonator_step.m` | B_gap = passive bias + AlNiCo (with tempco), main coil, trim coil, and stray field. Includes eddy-current lag. Gives f0 = 2.8 MHz/G·\|B\| + 2217 MHz and a rough n-stage filter response at the probe tone. |
+| Gap Field and YIG Filter | `plant/yig_resonator_step.m` | B_gap = passive bias + AlNiCo (with tempco), main coil, trim coil, and stray field. Includes eddy-current lag. Gives f0 from `plant/yig_f_of_B.m` (MSSW curve, see Frequency vs field) and a rough n-stage filter response at the probe tone. |
 | Sensors | `plant/yig_sensors_step.m` | Hall sensor (`plant/yig_hall_ideal.m`: coupling, gain/offset error, temperature drift; plus noise, bandwidth and 16-bit ADC), other sensors' noise and quantisation |
 
 `truth` columns (in `yig_plot_results`):
@@ -280,8 +297,15 @@ re-firing the write to undo an overshoot.
 ### Hall sensor and calibration
 
 `sim/yig_calibrate_hall.m` replays a bench calibration at 25 °C: write the
-magnet across the tuning range, record Hall reading vs true frequency, fit
-a line. That removes the sensor's coupling factor, gain error and offset.
+magnet to 12 frequencies across the tuning range, record Hall reading vs
+true frequency, and fit **f² as a quadratic in the Hall reading**
+(`P.ctrl.hall_p`; the firmware takes the square root). f² = γ²H(H + 4πMs)
+is exactly quadratic in the field, and the Hall reading is linear in it, so
+this removes the curve's bend as well as the sensor's coupling factor, gain
+error and offset (it is also exact for a straight-line f(B)). A straight
+line would be off by 157–424 MHz. The same bench run steps the trim current
+to calibrate the trim gain, which falls with frequency (61 MHz/A at 3.7 GHz,
+53 MHz/A at 14.7 GHz on PCB1); the controller looks it up from `P.ctrl.trim_k`.
 The firmware also divides out the datasheet's typical gain tempco. What
 remains is the difference between the true and assumed tempco, plus offset
 drift (placeholders: 50 ppm/°C and 0.05 G/°C, about 0.7 MHz/°C at 13 GHz).
@@ -317,7 +341,8 @@ Levers this points to (all placeholders today, so measure them first):
 All parameters live in `params/yig_params.m`, which builds the struct `YIG`.
 Values are marked **(measured)**, **(vendor)**, **(fitted)** by
 `yig_fit_device`, or are placeholders. The coil L, R, C and `Vmax` are
-measured; the frequency formula is from the vendor. The rest are
+measured; the frequency formula is from the vendor, bent to the MSSW curve
+(4πMs is a placeholder, see "Frequency vs field"). The rest are
 placeholders, notably `tau_eddy`, `k_main`, the Hall sensor (`P.hall.*`),
 the power figures (`P.pwr.*`, including the trim-coil resistance) and the
 charge-voltage error `Vset_err_sd`.
@@ -338,6 +363,8 @@ sim/yig_fit_device.m        fits the magnet model to a device LUT
 sim/yig_calibrate_hall.m    bench calibration of the Hall sensor
 sim/yig_spec_report.m       checks a run against the project specs
 plant/yig_hall_ideal.m      noise-free Hall reading (shared by sensor + calibration)
+plant/yig_f_of_B.m          centre frequency vs field (MSSW curve or vendor line)
+plant/yig_B_of_f.m          its inverse (used by the calibration)
 control/yig_controller.m    <- your control law
 plant/*.m                   plant blocks
 sim/build_yig_model.m       (re)builds yig_tuning_model.slx
