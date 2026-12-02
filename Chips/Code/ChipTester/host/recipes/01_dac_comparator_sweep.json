@@ -1,0 +1,40 @@
+{
+  "name": "DAC comparator sweep",
+  "description": "Replaces the old firmware SWEEP command. DAC Hi steps down from 1800 mV and DAC Lo steps up from 0 mV in 50 mV steps until both reach the 900 mV common mode; Early/Late errors are counted for 100 ms at each step. Settings are restored afterwards.",
+  "restore": true,
+  "steps": [
+    {
+      "type": "sweep",
+      "mode": "zip",
+      "settle_ms": 5,
+      "axes": [
+        {
+          "var": "dac_hi",
+          "start": 1800,
+          "stop": 900,
+          "step": 50
+        },
+        {
+          "var": "dac_lo",
+          "start": 0,
+          "stop": 900,
+          "step": 50
+        }
+      ],
+      "body": [
+        {
+          "type": "measure",
+          "ms": 100
+        }
+      ]
+    }
+  ],
+  "plot": {
+    "kind": "line",
+    "x": "dac_window",
+    "y": [
+      "early_errors",
+      "late_errors"
+    ]
+  }
+}

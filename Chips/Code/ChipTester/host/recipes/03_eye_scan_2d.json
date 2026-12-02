@@ -1,0 +1,63 @@
+{
+  "name": "2-D eye scan (PI x comparator window)",
+  "description": "For each comparator window (Hi/Lo closing symmetrically around 900 mV) scan both PIs through all 8 positions. Plot as a heat map of errors vs PI position and DAC Hi.",
+  "restore": true,
+  "steps": [
+    {
+      "type": "pi_reset",
+      "pi": "both"
+    },
+    {
+      "type": "sweep",
+      "mode": "zip",
+      "settle_ms": 5,
+      "axes": [
+        {
+          "var": "dac_hi",
+          "start": 1700,
+          "stop": 950,
+          "step": 50
+        },
+        {
+          "var": "dac_lo",
+          "start": 100,
+          "stop": 850,
+          "step": 50
+        }
+      ],
+      "body": [
+        {
+          "type": "sweep",
+          "mode": "zip",
+          "settle_ms": 1,
+          "axes": [
+            {
+              "var": "pi_early",
+              "start": 0,
+              "stop": 7,
+              "step": 1
+            },
+            {
+              "var": "pi_late",
+              "start": 0,
+              "stop": 7,
+              "step": 1
+            }
+          ],
+          "body": [
+            {
+              "type": "measure",
+              "ms": 50
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "plot": {
+    "kind": "heatmap",
+    "x": "pi_early",
+    "y": "dac_hi",
+    "z": "early_errors"
+  }
+}

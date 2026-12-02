@@ -9,15 +9,17 @@ Usage:
     python pi_cli.py --port /dev/cu.usbmodem1103 goto 2 -5
 
 Commands (shell or one-shot):
-    status                  PI positions, DAC levels, EOM_ERR level
-    up <pi> [n]             step PI 1 or 2 up n times (default 1), stops at 7
+    status                  PI positions, DAC levels, Early/Late error levels
+    up <pi> [n]             step PI up n times (default 1), stops at 7
+                            <pi> = 1|e|early or 2|l|late
     down <pi> [n]           step down (alias: dn), stops at 0
     goto <pi> <pos>         step to position 0..7
     reset [pi]              8 DN pulses, position = 0 (both PIs if omitted)
     jog <pi>                single keys: k/j = up/down, 0-7 = go to, r = reset, q = quit
-    eom [ms]                count EOM errors for ms (default 100):
-                            errors = 16 x EOM_ERR edges, ratio = errors / clock cycles
-    dac <A|B> <mV>          set a DAC output
+    eom [ms]                count Early and Late errors for ms (default 100):
+                            errors = 16 x edges, rate = errors / window
+    dac <A|B> <mV>          set a DAC output (A = comparator High, B = Low;
+                            hi/lo also accepted)
     raw <text>              send a firmware command verbatim
     help, quit
 
@@ -101,8 +103,9 @@ class Board:
 
     # ---- other firmware features ----------------------------------------
     def eom(self, ms):
-        errors, cycles = (int(x) for x in self.cmd(f"EOM {ms}", timeout=ms / 1000 + 2).split())
-        return errors, cycles
+        """Returns (early_errors, late_errors, window_us)."""
+        early, late, us = (int(x) for x in self.cmd(f"EOM {ms}", timeout=ms / 1000 + 2).split())
+        return early, late, us
 
     def dac(self, ch, mv):
         return int(self.cmd(f"DAC {ch} {mv}"))
@@ -123,13 +126,18 @@ def find_port():
              + ", ".join(p.device for p in st))
 
 
+PI_NAMES = {"e": 1, "early": 1, "l": 2, "late": 2}
+
+
 def parse_pi(s):
-    try:
-        pi = int(s)
-    except (TypeError, ValueError):
-        pi = None
+    pi = PI_NAMES.get(str(s).lower())
+    if pi is None:
+        try:
+            pi = int(s)
+        except (TypeError, ValueError):
+            pi = None
     if pi not in PI_IDS:
-        raise CommandError(f"PI must be 1 or 2, got '{s}'")
+        raise CommandError(f"PI must be 1/e/early or 2/l/late, got '{s}'")
     return pi
 
 
@@ -141,8 +149,9 @@ def parse_int(s, name):
 
 
 def fmt_status(st):
-    return (f"PI1 = {st['PI1']}/{PI_POS_MAX}   PI2 = {st['PI2']}/{PI_POS_MAX}   "
-            f"DAC A = {st['DACA']} mV   DAC B = {st['DACB']} mV   EOM_ERR = {st['ERR']}")
+    return (f"Early PI = {st['PI1']}/{PI_POS_MAX}   Late PI = {st['PI2']}/{PI_POS_MAX}   "
+            f"DAC Hi = {st['DACA']} mV   DAC Lo = {st['DACB']} mV   "
+            f"Early = {st['EARLY']}   Late = {st['LATE']}")
 
 
 def bar(pi, pos):
@@ -229,14 +238,14 @@ def run(board, argv):
         jog(board, parse_pi(args[0]))
     elif c == "eom":
         ms = parse_int(args[0], "ms") if args else 100
-        errors, cycles = board.eom(ms)
-        print(f"{errors} errors / {cycles} clock cycles in {ms} ms  (error ratio {errors / cycles:.3e}, "
-              f"clock ~{cycles / ms / 1e3:.3g} MHz)")
-        if errors == 0:
-            print(f"  no errors: ratio below ~{16 / cycles:.1e} (one EOM_ERR edge = 16 errors)")
+        early, late, us = board.eom(ms)
+        secs = us / 1e6
+        print(f"Early: {early} errors  ({early / secs:.4g} errors/s)")
+        print(f"Late:  {late} errors  ({late / secs:.4g} errors/s)")
+        print(f"window {us / 1000:.3f} ms; one edge = 16 errors, counts are +-15")
     elif c == "dac":
-        if len(args) != 2 or args[0].upper() not in ("A", "B"):
-            raise CommandError("usage: dac <A|B> <mV>")
+        if len(args) != 2 or args[0].upper() not in ("A", "B", "HI", "LO"):
+            raise CommandError("usage: dac <A|B|hi|lo> <mV>")
         code = board.dac(args[0].upper(), parse_int(args[1], "mV"))
         print(f"DAC {args[0].upper()} = {args[1]} mV (code {code})")
     elif c == "raw":

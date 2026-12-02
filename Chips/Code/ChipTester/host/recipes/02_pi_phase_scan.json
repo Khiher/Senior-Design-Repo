@@ -1,0 +1,44 @@
+{
+  "name": "PI phase scan",
+  "description": "Resets both PIs, then steps Early and Late together through positions 0-7 and counts errors at each. Early errors follow the Early PI, Late errors the Late PI.",
+  "restore": true,
+  "steps": [
+    {
+      "type": "pi_reset",
+      "pi": "both"
+    },
+    {
+      "type": "sweep",
+      "mode": "zip",
+      "settle_ms": 2,
+      "axes": [
+        {
+          "var": "pi_early",
+          "start": 0,
+          "stop": 7,
+          "step": 1
+        },
+        {
+          "var": "pi_late",
+          "start": 0,
+          "stop": 7,
+          "step": 1
+        }
+      ],
+      "body": [
+        {
+          "type": "measure",
+          "ms": 200
+        }
+      ]
+    }
+  ],
+  "plot": {
+    "kind": "line",
+    "x": "pi_early",
+    "y": [
+      "early_errors",
+      "late_errors"
+    ]
+  }
+}

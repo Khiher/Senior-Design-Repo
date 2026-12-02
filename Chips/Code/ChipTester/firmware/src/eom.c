@@ -1,16 +1,16 @@
+/* eom.c - hardware edge counting of the Early / Late error outputs. */
 #include "eom.h"
-#include "stm32l1xx_hal.h"
+#include "board.h"
 
-/* TIM2 (16-bit) counts EOM_CLK / 8 and extends itself to 32 bits with an
- * overflow interrupt (at most ~120 per second). TIM5 is 32-bit, so EOM_ERR
- * edges can't wrap within the longest window. */
-static volatile uint32_t clk_wraps;
+/* TIM2 (16-bit) counts EARLY_ERR edges and extends itself to 32 bits with an overflow
+ * interrupt. TIM5 is 32-bit, so LATE_ERR edges can't wrap within the longest window. */
+static volatile uint32_t early_wraps;
 
 void TIM2_IRQHandler(void)
 {
     if (TIM2->SR & TIM_SR_UIF) {
         TIM2->SR = ~TIM_SR_UIF;
-        clk_wraps++;
+        early_wraps++;
     }
 }
 
@@ -18,33 +18,32 @@ void eom_init(void)
 {
     GPIO_InitTypeDef g = {0};
 
-    __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_TIM2_CLK_ENABLE();
     __HAL_RCC_TIM5_CLK_ENABLE();
 
     g.Mode = GPIO_MODE_AF_PP;
-    g.Pull = GPIO_PULLDOWN;      /* defined level if the board isn't connected */
+    g.Pull = GPIO_PULLDOWN;                   /* defined level if the chip isn't connected */
     g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
 
-    g.Pin = GPIO_PIN_0;                       /* PA0 TIM2_ETR <- EOM_CLK */
+    g.Pin = EOM_EARLY_PIN;                    /* PA0 TIM2_ETR <- EARLY_ERR */
     g.Alternate = GPIO_AF1_TIM2;
-    HAL_GPIO_Init(GPIOA, &g);
+    HAL_GPIO_Init(EOM_PORT, &g);
 
-    g.Pin = GPIO_PIN_1;                       /* PA1 TIM5_CH2 <- EOM_ERR */
+    g.Pin = EOM_LATE_PIN;                     /* PA1 TIM5_CH2 <- LATE_ERR */
     g.Alternate = GPIO_AF2_TIM5;
-    HAL_GPIO_Init(GPIOA, &g);
+    HAL_GPIO_Init(EOM_PORT, &g);
 
-    /* ---- TIM2: clock-cycle counter, external clock mode 2 on ETR / 8 ---- */
+    /* TIM2: EARLY_ERR edge counter, external clock mode 2 on ETR */
     TIM2->CR1  = TIM_CR1_URS;                 /* only overflows set UIF */
     TIM2->PSC  = 0;
     TIM2->ARR  = 0xFFFF;
-    TIM2->SMCR = TIM_SMCR_ECE | TIM_SMCR_ETPS;   /* ETPS = 11: /8, rising edges, no filter */
+    TIM2->SMCR = TIM_SMCR_ECE;                /* ETR, no prescaler, rising edges, no filter */
     TIM2->DIER = TIM_DIER_UIE;
     TIM2->SR   = 0;
-    HAL_NVIC_SetPriority(TIM2_IRQn, 0, 0);
+    HAL_NVIC_SetPriority(TIM2_IRQn, IRQ_PRIO_EOM, 0);
     HAL_NVIC_EnableIRQ(TIM2_IRQn);
 
-    /* ---- TIM5: error-edge counter, external clock mode 1 on TI2 = EOM_ERR ---- */
+    /* TIM5: LATE_ERR edge counter, external clock mode 1 on TI2 */
     TIM5->CR1   = 0;
     TIM5->PSC   = 0;
     TIM5->ARR   = 0xFFFFFFFF;
@@ -55,15 +54,16 @@ void eom_init(void)
     TIM5->SR    = 0;
 }
 
-eom_status_t eom_measure(uint32_t ms, uint64_t *errors, uint64_t *cycles)
+void eom_measure(uint32_t ms, eom_result_t *r)
 {
     if (ms == 0) ms = 1;
 
     __disable_irq();
-    clk_wraps = 0;
+    early_wraps = 0;
     TIM2->CNT = 0;  TIM5->CNT = 0;
     TIM2->SR = 0;   TIM5->SR = 0;
     /* start and stop in the same order so the few-instruction skew cancels */
+    uint32_t t0 = board_cycles();
     TIM2->CR1 |= TIM_CR1_CEN;
     TIM5->CR1 |= TIM_CR1_CEN;
     __enable_irq();
@@ -73,20 +73,26 @@ eom_status_t eom_measure(uint32_t ms, uint64_t *errors, uint64_t *cycles)
     __disable_irq();
     TIM2->CR1 &= ~TIM_CR1_CEN;
     TIM5->CR1 &= ~TIM_CR1_CEN;
-    uint32_t wraps = clk_wraps;
+    uint32_t t1 = board_cycles();
+    uint32_t wraps = early_wraps;
     if (TIM2->SR & TIM_SR_UIF) {              /* wrapped just before the stop */
         TIM2->SR = ~TIM_SR_UIF;
         wraps++;
     }
-    uint32_t clk = TIM2->CNT, edges = TIM5->CNT;
+    uint32_t early = TIM2->CNT, late = TIM5->CNT;
     __enable_irq();
 
-    *cycles = ((uint64_t)wraps * 65536u + clk) * EOM_CLK_DIV;
-    *errors = (uint64_t)edges * EOM_ERR_DIV;
-    return *cycles ? EOM_OK : EOM_NO_CLOCK;
+    r->early_errors = ((uint64_t)wraps * 65536u + early) * EOM_ERR_DIV;
+    r->late_errors  = (uint64_t)late * EOM_ERR_DIV;
+    r->window_us    = (uint32_t)(((uint64_t)(t1 - t0) * 1000000u) / SystemCoreClock);
 }
 
-int eom_err_level(void)
+int eom_early_level(void)
 {
-    return (GPIOA->IDR & GPIO_PIN_1) ? 1 : 0;      /* IDR still reads in AF mode */
+    return (EOM_PORT->IDR & EOM_EARLY_PIN) ? 1 : 0;   /* IDR still reads in AF mode */
+}
+
+int eom_late_level(void)
+{
+    return (EOM_PORT->IDR & EOM_LATE_PIN) ? 1 : 0;
 }

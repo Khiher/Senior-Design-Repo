@@ -1,50 +1,37 @@
+/* pi.c - phase-interpolator SHIFT up / down pulse generation. */
 #include "pi.h"
-#include "stm32l1xx_hal.h"
-
-/* Pulse timing. Interrupts can only stretch these, which is harmless for an
- * edge-triggered input. */
-#define PULSE_HIGH_NS  500u     /* defaults; change at runtime with pi_set_width() */
-#define PULSE_LOW_NS   500u
-
-static uint32_t high_ns = PULSE_HIGH_NS;
-static uint32_t low_ns  = PULSE_LOW_NS;
+#include "board.h"
 
 typedef struct { GPIO_TypeDef *port; uint16_t pin; } pin_t;
 
-static const pin_t up_pin[PI_COUNT] = { { GPIOB, GPIO_PIN_10 }, { GPIOA, GPIO_PIN_9 } };
-static const pin_t dn_pin[PI_COUNT] = { { GPIOA, GPIO_PIN_8 },  { GPIOC, GPIO_PIN_7 } };
+static const pin_t up_pin[PI_COUNT] = { { PI_E_UP_PORT, PI_E_UP_PIN },
+                                        { PI_L_UP_PORT, PI_L_UP_PIN } };
+static const pin_t dn_pin[PI_COUNT] = { { PI_E_DN_PORT, PI_E_DN_PIN },
+                                        { PI_L_DN_PORT, PI_L_DN_PIN } };
 
-static int32_t position[PI_COUNT];
+static int32_t  position[PI_COUNT];
+static uint32_t high_ns = PI_WIDTH_DEFAULT_NS;
+static uint32_t low_ns  = PI_WIDTH_DEFAULT_NS;
 
-static void delay_ns(uint32_t ns)
-{
-    uint32_t cycles = (SystemCoreClock / 1000000u) * ns / 1000u;
-    uint32_t start = DWT->CYCCNT;
-    while ((DWT->CYCCNT - start) < cycles) { }
-}
-
+/* Interrupts can only stretch a pulse, which is harmless for an edge-triggered input. */
 static void pulse(const pin_t *p, uint32_t n)
 {
     while (n--) {
         p->port->BSRR = p->pin;                       /* high */
-        delay_ns(high_ns);
+        board_delay_ns(high_ns);
         p->port->BSRR = (uint32_t)p->pin << 16;       /* low  */
-        delay_ns(low_ns);
+        board_delay_ns(low_ns);
     }
+}
+
+int pi_valid(int pi)
+{
+    return pi >= 1 && pi <= PI_COUNT;
 }
 
 void pi_init(void)
 {
     GPIO_InitTypeDef g = {0};
-
-    /* Cycle counter for ns delays */
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CYCCNT = 0;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_GPIOC_CLK_ENABLE();
 
     g.Mode = GPIO_MODE_OUTPUT_PP;
     g.Pull = GPIO_NOPULL;
@@ -58,41 +45,52 @@ void pi_init(void)
     }
 }
 
-int32_t pi_up(int pi, uint32_t n)
+uint32_t pi_up(int pi, uint32_t n)
 {
-    if (pi < 1 || pi > PI_COUNT) return 0;
+    if (!pi_valid(pi)) return 0;
     uint32_t room = (uint32_t)(PI_POS_MAX - position[pi - 1]);
     if (n > room) n = room;
     pulse(&up_pin[pi - 1], n);
     position[pi - 1] += (int32_t)n;
-    return (int32_t)n;
+    return n;
 }
 
-int32_t pi_down(int pi, uint32_t n)
+uint32_t pi_down(int pi, uint32_t n)
 {
-    if (pi < 1 || pi > PI_COUNT) return 0;
+    if (!pi_valid(pi)) return 0;
     uint32_t room = (uint32_t)position[pi - 1];
     if (n > room) n = room;
     pulse(&dn_pin[pi - 1], n);
     position[pi - 1] -= (int32_t)n;
-    return (int32_t)n;
+    return n;
+}
+
+int32_t pi_goto(int pi, int32_t pos)
+{
+    if (!pi_valid(pi)) return -1;
+    if (pos < 0) pos = 0;
+    if (pos > PI_POS_MAX) pos = PI_POS_MAX;
+    int32_t d = pos - position[pi - 1];
+    if (d > 0) pi_up(pi, (uint32_t)d);
+    else if (d < 0) pi_down(pi, (uint32_t)(-d));
+    return position[pi - 1];
 }
 
 void pi_reset(int pi)
 {
-    if (pi < 1 || pi > PI_COUNT) return;
+    if (!pi_valid(pi)) return;
     pulse(&dn_pin[pi - 1], PI_RESET_PULSES);
     position[pi - 1] = 0;
 }
 
 int32_t pi_position(int pi)
 {
-    return (pi < 1 || pi > PI_COUNT) ? 0 : position[pi - 1];
+    return pi_valid(pi) ? position[pi - 1] : -1;
 }
 
 void pi_set_pin(int pi, int up, int level)
 {
-    if (pi < 1 || pi > PI_COUNT) return;
+    if (!pi_valid(pi)) return;
     const pin_t *p = up ? &up_pin[pi - 1] : &dn_pin[pi - 1];
     p->port->BSRR = level ? p->pin : ((uint32_t)p->pin << 16);
 }

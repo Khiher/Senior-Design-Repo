@@ -1,0 +1,53 @@
+{
+  "name": "Repeatability at fixed settings",
+  "description": "Sets the comparator levels and PI positions once, then takes 50 back-to-back 100 ms measurements to show count noise / drift.",
+  "restore": true,
+  "steps": [
+    {
+      "type": "set_dac",
+      "hi": 1600,
+      "lo": 200
+    },
+    {
+      "type": "pi_goto",
+      "pi": "early",
+      "pos": 3
+    },
+    {
+      "type": "pi_goto",
+      "pi": "late",
+      "pos": 4
+    },
+    {
+      "type": "wait",
+      "ms": 20
+    },
+    {
+      "type": "sweep",
+      "mode": "grid",
+      "settle_ms": 0,
+      "axes": [
+        {
+          "var": "trial",
+          "start": 1,
+          "stop": 50,
+          "step": 1
+        }
+      ],
+      "body": [
+        {
+          "type": "measure",
+          "ms": 100
+        }
+      ]
+    }
+  ],
+  "plot": {
+    "kind": "line",
+    "x": "trial",
+    "y": [
+      "early_errors",
+      "late_errors"
+    ]
+  }
+}
