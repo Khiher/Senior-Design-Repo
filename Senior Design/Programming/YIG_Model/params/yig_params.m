@@ -78,7 +78,7 @@ P.gap.B_pass = 0.26;    % passive bias field [T]                  (fitted)
 P.gap.Bmax   = 0.23;    % AlNiCo contribution at m = 1 [T]        (fitted)
 P.gap.tc     = -2e-4;   % reversible tempco of the magnet field [1/degC] (-0.02 %/C)
 P.gap.k_main = 4e-3;    % direct gap field from main-coil current [T/A] (only while pulsing)
-P.gap.tau_eddy = 100e-6;% eddy-current lag in pole pieces [s]  (placeholder; sets the
+P.gap.tau_eddy = 30e-6; % eddy-current lag [s]  (advisor: tens of us; AlNiCo estimate mu0*mur*sigma*a^2/5.78; sets the
                         %  settle time after a write, so it dominates response time)
 
 %% ---------------- YIG resonator / filter ------------------------------
@@ -159,7 +159,7 @@ P.ctrl.V_reset   = dev.V_reset; % reset pulse voltage, negative polarity [V]
 P.ctrl.V_write_max = dev.V_reset; % never write harder than the reset can erase [V]
 P.ctrl.V_idle    = 0;     % cap voltage while holding (0 = fully discharged, lowest energy) [V]
 P.ctrl.spec_tol  = 10e6;  % accuracy spec [Hz]
-P.ctrl.write_tol = 40e6;  % accept a write when |f_magnet - f_target| < this; the trim coil does the rest [Hz]
+P.ctrl.write_tol = 50e6;  % accept a write when |f_magnet - f_target| < this; the trim coil does the rest [Hz]
 P.ctrl.strategy  = 2;     % fine-tuning method:
                           %  1 = approach from below: aim low, refine with small + pulses;
                           %      too high afterwards -> reset + rewrite
