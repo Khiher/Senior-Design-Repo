@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1640 800" width="1640" height="800" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#52514e"/>
+    </marker>
+    <style>
+      .t  { font-size: 22px; font-weight: 700; fill: #0b0b0b; text-anchor: middle; }
+      .s  { font-size: 17px; fill: #52514e; text-anchor: middle; }
+      .l  { font-size: 17px; fill: #52514e; }
+      .e  { stroke: #52514e; stroke-width: 2.5; fill: none; marker-end: url(#ah); }
+      .pulse { fill: #fde9e0; stroke: #eb6834; stroke-width: 2.5; }
+      .sense { fill: #e3eefb; stroke: #2a78d6; stroke-width: 2.5; }
+      .hold  { fill: #ddf3ea; stroke: #1baf7a; stroke-width: 2.5; }
+      .dec   { fill: #ffffff; stroke: #52514e; stroke-width: 2.5; }
+      .io    { fill: #f2f1ee; stroke: #52514e; stroke-width: 2.5; }
+    </style>
+  </defs>
+  <rect width="1640" height="800" fill="#ffffff"/>
+
+  <!-- ===== row 1: coarse tuning ===== -->
+  <rect class="io" x="40" y="150" width="210" height="120" rx="10"/>
+  <text class="t" x="145" y="203">New target f*</text>
+  <text class="s" x="145" y="231">from the host</text>
+
+  <rect class="pulse" x="320" y="150" width="240" height="120" rx="10"/>
+  <text class="t" x="440" y="192">1  RESET</text>
+  <text class="s" x="440" y="220">−50 V pulse drives the</text>
+  <text class="s" x="440" y="243">magnet to its lowest field</text>
+
+  <rect class="pulse" x="640" y="150" width="240" height="120" rx="10"/>
+  <text class="t" x="760" y="192">2  WRITE</text>
+  <text class="s" x="760" y="220">+V pulse from the LUT,</text>
+  <text class="s" x="760" y="243">aimed 20 MHz above f*</text>
+
+  <rect class="sense" x="980" y="150" width="240" height="120" rx="10"/>
+  <text class="t" x="1100" y="192">3  MEASURE</text>
+  <text class="s" x="1100" y="220">wait for eddy currents,</text>
+  <text class="s" x="1100" y="243">average 5 Hall readings</text>
+
+  <polygon class="dec" points="1420,125 1550,210 1420,295 1290,210"/>
+  <text class="t" x="1420" y="206" style="font-size:20px">within 50 MHz</text>
+  <text class="t" x="1420" y="232" style="font-size:20px">of f*?</text>
+
+  <path class="e" d="M250,210 H318"/>
+  <path class="e" d="M560,210 H638"/>
+  <path class="e" d="M880,210 H978"/>
+  <path class="e" d="M1220,210 H1288"/>
+
+  <!-- retries -->
+  <path class="e" d="M1420,125 V60 H440 V148"/>
+  <path class="e" d="M1420,100 H760 V148" style="marker-start:none"/>
+  <text class="l" x="1432" y="118">no</text>
+  <text class="l" x="1000" y="92" text-anchor="middle">too low: bigger write (no reset needed)</text>
+  <text class="l" x="760" y="52" text-anchor="middle">too high: reset, then a smaller write</text>
+
+  <!-- ===== row 2: fine tuning and hold ===== -->
+  <path class="e" d="M1420,295 V518"/>
+  <text class="l" x="1432" y="410">yes</text>
+
+  <rect class="sense" x="1300" y="520" width="240" height="120" rx="10"/>
+  <text class="t" x="1420" y="562">4  TRACK</text>
+  <text class="s" x="1420" y="590">trim-coil PI loop</text>
+  <text class="s" x="1420" y="613">holds f* within ±10 MHz</text>
+
+  <polygon class="dec" points="1100,490 1240,580 1100,670 960,580"/>
+  <text class="t" x="1100" y="576" style="font-size:20px">trim supplies</text>
+  <text class="t" x="1100" y="602" style="font-size:20px">&lt; 6 MHz?</text>
+  <path class="e" d="M1300,580 H1242"/>
+  <text class="l" x="1270" y="568" text-anchor="middle">5 ms</text>
+
+  <rect class="pulse" x="980" y="320" width="240" height="120" rx="10"/>
+  <text class="t" x="1100" y="360">REFINE</text>
+  <text class="s" x="1100" y="388">too high: small reverse pulse</text>
+  <text class="s" x="1100" y="411">too low: small + pulse</text>
+  <path class="e" d="M1100,490 V442"/>
+  <text class="l" x="1112" y="472">no</text>
+  <path class="e" d="M1100,320 V272"/>
+
+  <rect class="hold" x="620" y="520" width="260" height="120" rx="10"/>
+  <text class="t" x="750" y="562">5  STANDBY</text>
+  <text class="s" x="750" y="590">trim and Hall off; magnet</text>
+  <text class="s" x="750" y="613">holds f* at zero power</text>
+  <path class="e" d="M960,580 H882"/>
+  <text class="l" x="920" y="568" text-anchor="middle">yes</text>
+
+  <path class="e" d="M750,640 V720 H1420 V642"/>
+  <text class="l" x="1085" y="710" text-anchor="middle">wake every 20 ms for a Hall check; error &gt; 8 MHz → back to TRACK</text>
+
+  <!-- ===== key ===== -->
+  <rect class="pulse" x="60" y="500" width="28" height="22" rx="4"/>
+  <text class="l" x="100" y="517">coil pulse (~10 µs)</text>
+  <rect class="sense" x="60" y="540" width="28" height="22" rx="4"/>
+  <text class="l" x="100" y="557">Hall-sensor feedback</text>
+  <rect class="hold" x="60" y="580" width="28" height="22" rx="4"/>
+  <text class="l" x="100" y="597">zero-power hold</text>
+  <text class="l" x="60" y="660">Controller step 20 µs (50 kHz)</text>
+  <text class="l" x="60" y="685">Specs: settle &lt; 1 ms, accuracy ±10 MHz,</text>
+  <text class="l" x="60" y="710">standby &lt; 1 mW</text>
+</svg>

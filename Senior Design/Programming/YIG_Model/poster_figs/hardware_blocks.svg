@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1640 800" width="1640" height="800" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#52514e"/>
+    </marker>
+    <style>
+      .t  { font-size: 21px; font-weight: 700; fill: #0b0b0b; text-anchor: middle; }
+      .s  { font-size: 16px; fill: #52514e; text-anchor: middle; }
+      .l  { font-size: 16px; fill: #52514e; }
+      .e  { stroke: #52514e; stroke-width: 2.5; fill: none; marker-end: url(#ah); }
+      .d  { stroke: #52514e; stroke-width: 2.5; fill: none; stroke-dasharray: 7 5; marker-end: url(#ah); }
+      .ctl   { fill: #f2f1ee; stroke: #52514e; stroke-width: 2.5; }
+      .pulse { fill: #fde9e0; stroke: #eb6834; stroke-width: 2.5; }
+      .sense { fill: #e3eefb; stroke: #2a78d6; stroke-width: 2.5; }
+      .mag   { fill: #ddf3ea; stroke: #1baf7a; stroke-width: 2.5; }
+    </style>
+  </defs>
+  <rect width="1640" height="800" fill="#ffffff"/>
+
+  <!-- host + MCU -->
+  <rect class="ctl" x="30" y="330" width="150" height="110" rx="10"/>
+  <text class="t" x="105" y="377">Host</text>
+  <text class="s" x="105" y="403">target f*</text>
+  <path class="e" d="M180,385 H228"/>
+
+  <rect class="ctl" x="230" y="100" width="200" height="580" rx="10"/>
+  <text class="t" x="330" y="345">MCU</text>
+  <text class="s" x="330" y="372">STM32G431</text>
+  <text class="s" x="330" y="398">50 kHz control loop</text>
+  <text class="s" x="330" y="424">ADC, DAC, timers,</text>
+  <text class="s" x="330" y="447">comparators</text>
+
+  <!-- pulse path -->
+  <rect class="pulse" x="520" y="100" width="200" height="100" rx="10"/>
+  <text class="t" x="620" y="142">Charger</text>
+  <text class="s" x="620" y="168">constant current, 0–50 V</text>
+
+  <rect class="pulse" x="780" y="100" width="170" height="100" rx="10"/>
+  <text class="t" x="865" y="142">Storage cap</text>
+  <text class="s" x="865" y="168">20 µF</text>
+
+  <rect class="pulse" x="1010" y="100" width="180" height="100" rx="10"/>
+  <text class="t" x="1100" y="142">H-bridge</text>
+  <text class="s" x="1100" y="168">+ write / − reset</text>
+
+  <path class="e" d="M430,150 H518"/>
+  <text class="l" x="475" y="140" text-anchor="middle">V0 set</text>
+  <path class="e" d="M720,150 H778"/>
+  <path class="e" d="M950,150 H1008"/>
+  <path class="e" d="M400,100 V55 H1100 V98"/>
+  <text class="l" x="750" y="45" text-anchor="middle">fire, polarity, peak-current limit</text>
+
+  <path class="e" d="M865,200 V260 H432"/>
+  <path d="M1100,200 V260 H865" stroke="#52514e" stroke-width="2.5" fill="none"/>
+  <text class="l" x="640" y="250" text-anchor="middle">cap voltage, coil current (ADC)</text>
+
+  <!-- magnet assembly -->
+  <rect x="1240" y="70" width="370" height="540" rx="14" fill="none" stroke="#1baf7a" stroke-width="2" stroke-dasharray="10 6"/>
+  <text class="l" x="1425" y="598" text-anchor="middle" style="fill:#0f7a54;font-weight:700">magnet assembly</text>
+
+  <rect class="pulse" x="1270" y="100" width="310" height="100" rx="10"/>
+  <text class="t" x="1425" y="142">Main coil</text>
+  <text class="s" x="1425" y="168">6.8 µH, 3 Ω · ~10 µs pulses, ≤ 15 A</text>
+  <path class="e" d="M1190,150 H1268"/>
+
+  <rect class="mag" x="1270" y="230" width="310" height="100" rx="10"/>
+  <text class="t" x="1425" y="270">AlNiCo + NdFeB</text>
+  <text class="s" x="1425" y="296">set by pulses, holds at zero power</text>
+  <path class="e" d="M1425,200 V228"/>
+
+  <rect class="mag" x="1270" y="360" width="310" height="100" rx="10"/>
+  <text class="t" x="1425" y="400">YIG filter (in the gap)</text>
+  <text class="s" x="1425" y="426">RF in → RF out, 3.7–14.7 GHz</text>
+  <path class="e" d="M1425,330 V358"/>
+  <text class="l" x="1437" y="350">B</text>
+
+  <rect class="sense" x="1270" y="490" width="310" height="90" rx="10"/>
+  <text class="t" x="1425" y="527">Trim coil</text>
+  <text class="s" x="1425" y="552">20 G/A ≈ 56 MHz/A</text>
+  <path class="e" d="M1425,490 V462"/>
+
+  <!-- feedback + trim -->
+  <rect class="sense" x="1010" y="360" width="180" height="100" rx="10"/>
+  <text class="t" x="1100" y="402">Hall sensor</text>
+  <text class="s" x="1100" y="428">gap field → f estimate</text>
+  <path class="d" d="M1270,410 H1192"/>
+  <path class="e" d="M1010,410 H432"/>
+  <text class="l" x="720" y="400" text-anchor="middle">Hall reading (16-bit ADC)</text>
+
+  <rect class="sense" x="1010" y="490" width="180" height="90" rx="10"/>
+  <text class="t" x="1100" y="527">Trim driver</text>
+  <text class="s" x="1100" y="552">±1 A current source</text>
+  <path class="e" d="M430,535 H1008"/>
+  <text class="l" x="720" y="525" text-anchor="middle">trim current setpoint (DAC)</text>
+  <path class="e" d="M1190,535 H1268"/>
+
+  <rect class="sense" x="520" y="610" width="230" height="70" rx="10"/>
+  <text class="t" x="635" y="643">Temperature sensor</text>
+  <text class="s" x="635" y="666">drift compensation</text>
+  <path class="e" d="M520,645 H432"/>
+
+  <!-- key -->
+  <rect class="pulse" x="880" y="640" width="28" height="22" rx="4"/>
+  <text class="l" x="918" y="657">pulse path (sets the magnet)</text>
+  <rect class="sense" x="880" y="680" width="28" height="22" rx="4"/>
+  <text class="l" x="918" y="697">fine tuning and feedback</text>
+  <rect class="mag" x="1240" y="640" width="28" height="22" rx="4"/>
+  <text class="l" x="1278" y="657">magnetic circuit and RF</text>
+  <rect class="ctl" x="1240" y="680" width="28" height="22" rx="4"/>
+  <text class="l" x="1278" y="697">control</text>
+</svg>
