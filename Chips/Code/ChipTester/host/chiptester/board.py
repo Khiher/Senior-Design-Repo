@@ -127,7 +127,13 @@ class SerialTransport:
 
     def write_line(self, text: str):
         self.ser.reset_input_buffer()
-        self.ser.write((text + "\n").encode("ascii"))
+        data = (text + "\n").encode("ascii")
+        # Old ST-LINK/V2-1 firmware (seen on V2J30) stops forwarding host -> board data
+        # after a USB write of exactly 16 bytes, until the board is replugged. The
+        # firmware ignores trailing spaces, so pad those lines by one byte.
+        if len(data) % 16 == 0:
+            data = data[:-1] + b" \n"
+        self.ser.write(data)
 
     def read_line(self, timeout: float) -> str | None:
         self.ser.timeout = max(0.01, timeout)
