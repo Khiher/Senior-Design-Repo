@@ -4,7 +4,7 @@ Firmware and a desktop GUI for testing the chip with a **NUCLEO-L152RE** board.
 
 The NUCLEO does the hardware work:
 - sets the two comparator DAC levels
-- steps the Early and Late phase interpolators (PIs) with SHIFT up/down pulses
+- steps the Early and Late phase interpolators (PIs) with a SHIFT pulse and a DIR level each
 - counts Early and Late errors
 
 A Python app on your computer controls it through a browser page. It has a manual control
@@ -78,10 +78,10 @@ the chip board.
 |---|---|---|---|---|
 | DAC_HI | **A2** | PA4 | out (analog) | Comparator HIGH level. 1600 mV at power-up |
 | DAC_LO | **D13** | PA5 | out (analog) | Comparator LOW level. 200 mV at power-up (also drives the green LED) |
-| Early PI SHIFT up | **D6** | PB10 | out | |
-| Early PI SHIFT down | **D7** | PA8 | out | |
-| Late PI SHIFT up | **D8** | PA9 | out | |
-| Late PI SHIFT down | **D9** | PC7 | out | |
+| Early PI SHIFT | **D6** | PB10 | out | One step per rising edge |
+| Early PI DIR | **D7** | PA8 | out | High = down, low = up |
+| Late PI SHIFT | **D8** | PA9 | out | One step per rising edge |
+| Late PI DIR | **D9** | PC7 | out | High = down, low = up |
 | EARLY_ERR | **A0** | PA0 | in | Early error output. 1 rising edge = 16 errors |
 | LATE_ERR | **A1** | PA1 | in | Late error output. 1 rising edge = 16 errors |
 | GND | any GND | | | **Must be shared with the chip board** |
@@ -90,8 +90,8 @@ USB goes into the **ST-LINK mini-USB connector** at the top of the board (CN1). 
 powers the board. Leave both **CN2** jumpers and **JP5 = U5V** in their factory positions.
 
 **What happens at power-up or reset:**
-1. All SHIFT pins go low and the board waits 10 ms.
-2. Each PI gets 8 SHIFT-down pulses, which puts both at position 0.
+1. All SHIFT and DIR pins go low and the board waits 10 ms.
+2. Each PI gets 8 SHIFT pulses with DIR = down, which puts both at position 0.
 3. The DACs are set to 1600 mV (Hi) and 200 mV (Lo).
 4. The board prints `READY`.
 
@@ -132,7 +132,7 @@ and starts running the new firmware.
 ~/.platformio/penv/bin/pio device monitor
 ```
 
-Type `ID` and press Enter. The board should reply `OK CHIPS-CTRL 2.1`. Press **Ctrl+C**
+Type `ID` and press Enter. The board should reply `OK CHIPS-CTRL 2.2`. Press **Ctrl+C**
 to close the monitor; it has to be closed before the app can connect.
 
 ---
@@ -206,14 +206,15 @@ turns amber in simulator mode. The simulated numbers are not a model of the real
 
 Do this the first time with a new board or new wiring. The chip does not need to be connected.
 
-1. **Board talks:** In the **Control** tab, the top-right badge shows `CHIPS-CTRL 2.1 · <port>`.
+1. **Board talks:** In the **Control** tab, the top-right badge shows `CHIPS-CTRL 2.2 · <port>`.
 2. **DACs:** Set Hi = 1000 and Lo = 500. Measure A2 and D13 to GND with a meter. You should
    read about 1.00 V and 0.50 V. Then click **1600 / 200** to go back to the defaults.
 3. **SHIFT pulses:** Put a scope on D6.
    - In **Advanced**, set the pulse width to High 10000 / Low 10000 ns and click **Apply**,
      so the pulses are easy to see.
-   - Click **▲ Shift up** under Early PI. You should see one 10 µs pulse on D6.
-   - Repeat with **▼ Shift down** (D7) and with the Late PI buttons (D8 and D9).
+   - Click **▲ Shift up** under Early PI. You should see one 10 µs pulse on D6 with D7 (DIR) low.
+   - Click **▼ Shift down**. You should see D7 go high just before the D6 pulse.
+   - Repeat with the Late PI buttons (SHIFT D8, DIR D9).
    - Set the width back to 500 / 500.
 4. **Error inputs:** Connect a function generator to A0 (3.3 V square wave, for example 1 kHz).
    Click **Measure** with a 100 ms window. You should get about 100 edges × 16 = **~1,600**
@@ -229,7 +230,7 @@ The **Control** tab is for poking at the chip by hand.
 | Panel | What it does |
 |---|---|
 | **Comparator DACs** | Set Hi (A2) and Lo (D13) with the slider or by typing a value and pressing Enter. Shows the window (Hi − Lo) and the common mode. **Limited to 0–1800 mV** (see below). The DAC is not accurate below about 200 mV. |
-| **Phase interpolators** | Click a position (0–7) to step straight to it, or use **Shift up / Shift down** for one pulse. **Reset** sends 8 down pulses. The board tracks positions by counting the pulses it sends; it can't read them back from the chip. If you suspect pulses were missed, reset. |
+| **Phase interpolators** | Click a position (0–7) to step straight to it, or use **Shift up / Shift down** for one pulse. **Reset** sends 8 down steps. The board tracks positions by counting the pulses it sends; it can't read them back from the chip. If you suspect pulses were missed, reset. |
 | **Error counters** | **Measure** counts Early and Late errors over the chosen window. **Live** measures over and over and charts errors per second. Enter the link's bit rate (in Gb/s) to also see the bit error rate (BER = errors ÷ bits). |
 | **Advanced** | SHIFT pulse width; holding a SHIFT pin high for scope checks (reset the PI afterwards); restoring power-up defaults; a firmware console for typing raw commands (see `docs/PROTOCOL.md`). |
 | **Activity** | A log of connections, test runs, and warnings. |
@@ -277,7 +278,7 @@ Click a test to load it, change it if you want, and press **▶ Run test**.
    | **Set DAC levels** | Hi mV, Lo mV | Leave a field blank to keep that level unchanged |
    | **PI go to** | PI, position | Steps the chosen PI to position 0–7 |
    | **PI step** | PI, steps | Steps by the given amount; negative steps go down |
-   | **Reset PI** | early, late, or both | Sends 8 down pulses, setting the position to 0 |
+   | **Reset PI** | early, late, or both | Sends 8 down steps, setting the position to 0 |
    | **Wait** | ms | Pauses, for example to let the chip settle |
    | **Pulse width** | high ns, low ns | Width of the SHIFT pulses |
    | **Restore defaults** | none | Returns to the power-up state |
@@ -475,7 +476,7 @@ ChipTester/
 │       ├── main.c            startup sequence and main loop
 │       ├── board.c           clocks, cycle counter, fault handlers
 │       ├── dac.c             comparator levels (internal DAC)
-│       ├── pi.c              SHIFT up/down pulse generation and position tracking
+│       ├── pi.c              SHIFT + DIR stepping and position tracking
 │       ├── eom.c             Early/Late error counters (TIM2 / TIM5)
 │       ├── host_link.c       USB serial (interrupt-buffered receive)
 │       └── commands.c        text command protocol
@@ -491,7 +492,7 @@ ChipTester/
 │   ├── results/              run output (created automatically; not in git)
 │   └── legacy/               old v1 scripts, for reference only
 └── docs/
-    ├── PROTOCOL.md           serial command reference (CHIPS-CTRL 2.1)
+    ├── PROTOCOL.md           serial command reference (CHIPS-CTRL 2.2)
     ├── COMMANDS_v1.md        old v1 cheat sheet
     └── datasheet/
 ```

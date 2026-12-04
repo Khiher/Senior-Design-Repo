@@ -50,7 +50,7 @@
     </div>
 
     <div class="card">
-      <header><h2>Phase interpolators</h2><span class="sub">SHIFT up / down pulses · 8 positions</span>
+      <header><h2>Phase interpolators</h2><span class="sub">SHIFT pulse + DIR level · 8 positions</span>
         <span class="spacer"></span><button class="btn sm" id="piResetBoth">Reset both</button></header>
       <div id="piBlocks"></div>
     </div>
@@ -87,7 +87,7 @@
         <label class="inline">Low <input type="number" id="wLow" min="100" max="1000000"> ns</label>
         <button class="btn sm" id="widthBtn">Apply</button>
       </div>
-      <h3>Hold a SHIFT pin (scope checks)</h3>
+      <h3>Hold a SHIFT or DIR pin (scope checks)</h3>
       <div class="row" id="pinRow" style="margin-bottom:6px"></div>
       <div class="sub" style="margin-bottom:14px">Held pins are not tracked; reset the PI afterwards.</div>
       <h3>Firmware console</h3>

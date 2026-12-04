@@ -14,7 +14,7 @@ Steps ("type" selects the kind; other keys are its parameters):
 
     defaults                                power-up state (PIs reset, DAC 1600/200 mV)
     set_dac     hi?, lo?                    comparator levels in mV (either or both)
-    pi_reset    pi = early|late|both        8 SHIFT-down pulses, position 0
+    pi_reset    pi = early|late|both        8 SHIFT pulses with DIR = down, position 0
     pi_goto     pi, pos                     step to position 0..7
     pi_step     pi, n                       n steps (negative = down), stops at the ends
     width       high_ns, low_ns?            SHIFT pulse width

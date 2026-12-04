@@ -1,27 +1,40 @@
-/* pi.c - phase-interpolator SHIFT up / down pulse generation. */
+/* pi.c - phase-interpolator stepping: SHIFT pulses with a DIR level per PI. */
 #include "pi.h"
 #include "board.h"
 
 typedef struct { GPIO_TypeDef *port; uint16_t pin; } pin_t;
 
-static const pin_t up_pin[PI_COUNT] = { { PI_E_UP_PORT, PI_E_UP_PIN },
-                                        { PI_L_UP_PORT, PI_L_UP_PIN } };
-static const pin_t dn_pin[PI_COUNT] = { { PI_E_DN_PORT, PI_E_DN_PIN },
-                                        { PI_L_DN_PORT, PI_L_DN_PIN } };
+static const pin_t shift_pin[PI_COUNT] = { { PI_E_SHIFT_PORT, PI_E_SHIFT_PIN },
+                                           { PI_L_SHIFT_PORT, PI_L_SHIFT_PIN } };
+static const pin_t dir_pin[PI_COUNT]   = { { PI_E_DIR_PORT, PI_E_DIR_PIN },
+                                           { PI_L_DIR_PORT, PI_L_DIR_PIN } };
 
 static int32_t  position[PI_COUNT];
 static uint32_t high_ns = PI_WIDTH_DEFAULT_NS;
 static uint32_t low_ns  = PI_WIDTH_DEFAULT_NS;
 
-/* Interrupts can only stretch a pulse, which is harmless for an edge-triggered input. */
-static void pulse(const pin_t *p, uint32_t n)
+static void write(const pin_t *p, int level)
 {
+    p->port->BSRR = level ? p->pin : ((uint32_t)p->pin << 16);
+}
+
+/* Set DIR, wait one low time (DIR setup before the first rising edge), then send n
+ * SHIFT pulses. DIR is left at the "up" level afterwards so the idle state is fixed.
+ * Interrupts can only stretch a pulse, which is harmless for an edge-triggered input. */
+static void step(int pi, int down, uint32_t n)
+{
+    const pin_t *sh = &shift_pin[pi - 1], *dir = &dir_pin[pi - 1];
+    if (n == 0) return;
+    write(sh, 0);
+    write(dir, down ? PI_DIR_DOWN_LEVEL : !PI_DIR_DOWN_LEVEL);
+    board_delay_ns(low_ns);
     while (n--) {
-        p->port->BSRR = p->pin;                       /* high */
+        write(sh, 1);
         board_delay_ns(high_ns);
-        p->port->BSRR = (uint32_t)p->pin << 16;       /* low  */
+        write(sh, 0);
         board_delay_ns(low_ns);
     }
+    write(dir, !PI_DIR_DOWN_LEVEL);
 }
 
 int pi_valid(int pi)
@@ -37,10 +50,11 @@ void pi_init(void)
     g.Pull = GPIO_NOPULL;
     g.Speed = GPIO_SPEED_FREQ_HIGH;
     for (int i = 0; i < PI_COUNT; i++) {
-        HAL_GPIO_WritePin(up_pin[i].port, up_pin[i].pin, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(dn_pin[i].port, dn_pin[i].pin, GPIO_PIN_RESET);
-        g.Pin = up_pin[i].pin; HAL_GPIO_Init(up_pin[i].port, &g);
-        g.Pin = dn_pin[i].pin; HAL_GPIO_Init(dn_pin[i].port, &g);
+        HAL_GPIO_WritePin(shift_pin[i].port, shift_pin[i].pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(dir_pin[i].port, dir_pin[i].pin,
+                          PI_DIR_DOWN_LEVEL ? GPIO_PIN_RESET : GPIO_PIN_SET);   /* "up" */
+        g.Pin = shift_pin[i].pin; HAL_GPIO_Init(shift_pin[i].port, &g);
+        g.Pin = dir_pin[i].pin;   HAL_GPIO_Init(dir_pin[i].port, &g);
         position[i] = 0;
     }
 }
@@ -50,7 +64,7 @@ uint32_t pi_up(int pi, uint32_t n)
     if (!pi_valid(pi)) return 0;
     uint32_t room = (uint32_t)(PI_POS_MAX - position[pi - 1]);
     if (n > room) n = room;
-    pulse(&up_pin[pi - 1], n);
+    step(pi, 0, n);
     position[pi - 1] += (int32_t)n;
     return n;
 }
@@ -60,7 +74,7 @@ uint32_t pi_down(int pi, uint32_t n)
     if (!pi_valid(pi)) return 0;
     uint32_t room = (uint32_t)position[pi - 1];
     if (n > room) n = room;
-    pulse(&dn_pin[pi - 1], n);
+    step(pi, 1, n);
     position[pi - 1] -= (int32_t)n;
     return n;
 }
@@ -79,7 +93,7 @@ int32_t pi_goto(int pi, int32_t pos)
 void pi_reset(int pi)
 {
     if (!pi_valid(pi)) return;
-    pulse(&dn_pin[pi - 1], PI_RESET_PULSES);
+    step(pi, 1, PI_RESET_PULSES);
     position[pi - 1] = 0;
 }
 
@@ -88,11 +102,10 @@ int32_t pi_position(int pi)
     return pi_valid(pi) ? position[pi - 1] : -1;
 }
 
-void pi_set_pin(int pi, int up, int level)
+void pi_set_pin(int pi, int shift, int level)
 {
     if (!pi_valid(pi)) return;
-    const pin_t *p = up ? &up_pin[pi - 1] : &dn_pin[pi - 1];
-    p->port->BSRR = level ? p->pin : ((uint32_t)p->pin << 16);
+    write(shift ? &shift_pin[pi - 1] : &dir_pin[pi - 1], level);
 }
 
 int pi_set_width(uint32_t h, uint32_t l)

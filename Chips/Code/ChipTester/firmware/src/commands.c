@@ -154,11 +154,11 @@ static void do_lvl(int argc, char **argv)
 
 static void do_pin(int argc, char **argv)
 {
-    static const char *const names[] = { "UP1", "DN1", "UP2", "DN2" };
+    static const char *const names[] = { "SH1", "DIR1", "SH2", "DIR2" };
     int idx = -1;
     for (int i = 0; i < 4 && argc > 1; i++) if (!strcmp(argv[1], names[i])) idx = i;
     if (idx < 0 || argc < 3 || (strcmp(argv[2], "0") && strcmp(argv[2], "1"))) {
-        host_printf("ERR USAGE PIN <UP1|DN1|UP2|DN2> <0|1>"); return;
+        host_printf("ERR USAGE PIN <SH1|DIR1|SH2|DIR2> <0|1>"); return;
     }
     pi_set_pin(idx / 2 + 1, (idx % 2) == 0, argv[2][0] == '1');
     host_printf("OK");

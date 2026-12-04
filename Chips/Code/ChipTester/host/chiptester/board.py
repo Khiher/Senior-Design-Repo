@@ -35,7 +35,7 @@ EOM_MAX_MS = 60_000
 
 PI_NAMES = {"1": 1, "e": 1, "early": 1, "2": 2, "l": 2, "late": 2}
 DAC_NAMES = {"a": "A", "hi": "A", "high": "A", "b": "B", "lo": "B", "low": "B"}
-PIN_NAMES = ("UP1", "DN1", "UP2", "DN2")
+PIN_NAMES = ("SH1", "DIR1", "SH2", "DIR2")
 
 
 class BoardError(Exception):
@@ -288,7 +288,7 @@ class ChipBoard:
 # --------------------------------------------------------------------- simulator
 
 class SimTransport:
-    """Speaks the CHIPS-CTRL 2.1 text protocol with a toy eye model, so the GUI and
+    """Speaks the CHIPS-CTRL 2.2 text protocol with a toy eye model, so the GUI and
     test recipes can be developed without hardware.
 
     Model: the received eye has a 900 mV common mode, is centred at PI position 3.5
@@ -362,7 +362,7 @@ class SimTransport:
         c = a[0]
         try:
             if c == "ID":
-                return "OK CHIPS-CTRL 2.1-sim"
+                return "OK CHIPS-CTRL 2.2-sim"
             if c == "STATUS":
                 return (f"OK PI1={self.pi[0]} PI2={self.pi[1]} DACA={self.dac[0]} "
                         f"DACB={self.dac[1]} EARLY=0 LATE=0 WH={self.width[0]} WL={self.width[1]}")
@@ -416,7 +416,7 @@ class SimTransport:
                 return "OK 0 0"
             if c == "PIN":
                 if len(a) < 3 or a[1] not in PIN_NAMES or a[2] not in ("0", "1"):
-                    return "ERR USAGE PIN <UP1|DN1|UP2|DN2> <0|1>"
+                    return "ERR USAGE PIN <SH1|DIR1|SH2|DIR2> <0|1>"
                 self.pins[a[1]] = int(a[2])
                 return "OK"
             if c in ("WIDTH", "WIDTH?"):

@@ -1,11 +1,11 @@
 /**
- * NUCLEO-L152RE chip tester firmware (CHIPS-CTRL 2.1).
+ * NUCLEO-L152RE chip tester firmware (CHIPS-CTRL 2.2).
  *
  *   board.h      pinout, defaults, clocks          dac.c   comparator levels
- *   pi.c         Early/Late PI SHIFT up/down       eom.c   Early/Late error counters
+ *   pi.c         Early/Late PI SHIFT + DIR         eom.c   Early/Late error counters
  *   host_link.c  serial line I/O                   commands.c  protocol
  *
- * Startup: clocks -> PI outputs low -> wait for the chip -> 8 DN pulses on each PI
+ * Startup: clocks -> PI outputs low -> wait for the chip -> 8 down steps on each PI
  *          -> DAC defaults -> EOM counters -> serial link -> "READY".
  */
 #include "board.h"

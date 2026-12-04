@@ -8,7 +8,7 @@ const S = {
   running: false,
   live: false,
   history: [],            // live measurements for the Control chart
-  pins: { UP1: 0, DN1: 0, UP2: 0, DN2: 0 },
+  pins: { SH1: 0, DIR1: 0, SH2: 0, DIR2: 0 },
   recipe: null, recipeFile: null, dirty: false, jsonMode: false,
   view: { title: "", rows: [], file: null, plot: null, source: null, info: null },
 };
@@ -162,7 +162,7 @@ $("dacDefaults").onclick = () => control("dac", { hi: 1600, lo: 200 });
 // PIs
 function buildPi() {
   const box = $("piBlocks");
-  for (const [key, name, pins] of [["early", "Early PI", "UP D6 · DN D7"], ["late", "Late PI", "UP D8 · DN D9"]]) {
+  for (const [key, name, pins] of [["early", "Early PI", "SHIFT D6 · DIR D7"], ["late", "Late PI", "SHIFT D8 · DIR D9"]]) {
     box.append(h("div", { class: `pi-block pi-${key}` },
       h("div", { class: "pi-head" }, h("b", {}, name), h("span", { class: "sub" }, pins), h("span", { class: "pos" }, "– / 7")),
       h("div", { class: "seg" }, [...Array(8).keys()].map(i =>

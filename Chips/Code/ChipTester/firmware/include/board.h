@@ -10,10 +10,10 @@
  *                                     limited to DAC_MAX_MV = 1800 mV)
  *   DAC_LO        D13     PA5   out   DAC ch2, comparator LOW level    (200 mV default,
  *                                     shares the pin with LED LD2)
- *   PI_E_UP       D6      PB10  out   Early PI  SHIFT up
- *   PI_E_DN       D7      PA8   out   Early PI  SHIFT down
- *   PI_L_UP       D8      PA9   out   Late PI   SHIFT up
- *   PI_L_DN       D9      PC7   out   Late PI   SHIFT down
+ *   PI_E_SHIFT    D6      PB10  out   Early PI  SHIFT (one step per rising edge)
+ *   PI_E_DIR      D7      PA8   out   Early PI  DIR   (high = down, low = up)
+ *   PI_L_SHIFT    D8      PA9   out   Late PI   SHIFT
+ *   PI_L_DIR      D9      PC7   out   Late PI   DIR
  *   EARLY_ERR     A0      PA0   in    TIM2_ETR  edge counter  (1 edge = 16 errors)
  *   LATE_ERR      A1      PA1   in    TIM5_CH2  edge counter  (1 edge = 16 errors)
  *   Host UART     -       PA2/3       USART2 -> ST-LINK virtual COM port, 115200 8N1
@@ -28,7 +28,7 @@
 
 /* ---- firmware identity (reported by ID) ---- */
 #define FW_NAME             "CHIPS-CTRL"
-#define FW_VERSION          "2.1"
+#define FW_VERSION          "2.2"
 
 /* ---- clocks ---- */
 #define SYSCLK_HZ           32000000u    /* HSI 16 MHz x6 /3 */
@@ -49,20 +49,21 @@
 #define PI_LATE             2
 #define PI_STEPS            8            /* positions per PI: 0 .. PI_STEPS-1 */
 #define PI_POS_MAX          (PI_STEPS - 1)
-#define PI_RESET_PULSES     8u           /* DN pulses on reset (spec: at least 8) */
+#define PI_RESET_PULSES     8u           /* down steps on reset (spec: at least 8) */
 #define PI_WIDTH_DEFAULT_NS 500u
 #define PI_WIDTH_MIN_NS     100u
 #define PI_WIDTH_MAX_NS     1000000u
 #define CHIP_STARTUP_MS     10u          /* let the chip's clock start before reset */
 
-#define PI_E_UP_PORT        GPIOB
-#define PI_E_UP_PIN         GPIO_PIN_10  /* D6 */
-#define PI_E_DN_PORT        GPIOA
-#define PI_E_DN_PIN         GPIO_PIN_8   /* D7 */
-#define PI_L_UP_PORT        GPIOA
-#define PI_L_UP_PIN         GPIO_PIN_9   /* D8 */
-#define PI_L_DN_PORT        GPIOC
-#define PI_L_DN_PIN         GPIO_PIN_7   /* D9 */
+#define PI_DIR_DOWN_LEVEL   1            /* DIR level that makes SHIFT step DOWN (chip: high = down) */
+#define PI_E_SHIFT_PORT     GPIOB
+#define PI_E_SHIFT_PIN      GPIO_PIN_10  /* D6 */
+#define PI_E_DIR_PORT       GPIOA
+#define PI_E_DIR_PIN        GPIO_PIN_8   /* D7 */
+#define PI_L_SHIFT_PORT     GPIOA
+#define PI_L_SHIFT_PIN      GPIO_PIN_9   /* D8 */
+#define PI_L_DIR_PORT       GPIOC
+#define PI_L_DIR_PIN        GPIO_PIN_7   /* D9 */
 
 /* ---- EOM error counters ---- */
 #define EOM_ERR_DIV         16u          /* errors per error-output cycle */
