@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chip Tester</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot" id="connDot"></span>Chip Tester</div>
+  <nav>
+    <button data-tab="control" class="active">Control</button>
+    <button data-tab="builder">Test Builder</button>
+    <button data-tab="results">Results</button>
+  </nav>
+  <span class="badge run hidden" id="runBadge"></span>
+  <div class="conn">
+    <select id="portSel" title="Serial port"></select>
+    <button class="btn icon" id="portRefresh" title="Refresh ports">↻</button>
+    <button class="btn primary" id="connectBtn">Connect</button>
+    <button class="btn" id="simBtn" title="Use the built-in simulator (no hardware)">Simulator</button>
+    <button class="btn hidden" id="disconnectBtn">Disconnect</button>
+    <span class="badge" id="identBadge">not connected</span>
+  </div>
+</header>
+
+<main>
+<!-- ================================================================ CONTROL -->
+<section id="tab-control">
+  <div class="grid">
+    <div class="card">
+      <header><h2>Comparator DACs</h2><span class="sub">internal DAC · 0–1800 mV</span>
+        <span class="spacer"></span><button class="btn sm" id="dacDefaults">1600 / 200</button></header>
+      <div class="dac-row">
+        <div class="name">Hi<small>A2 · PA4</small></div>
+        <input type="range" id="dacHiSlider" min="0" max="1800" step="10">
+        <input type="number" id="dacHiNum" min="0" max="1800" step="10">
+      </div>
+      <div class="dac-row">
+        <div class="name">Lo<small>D13 · PA5</small></div>
+        <input type="range" id="dacLoSlider" min="0" max="1800" step="10">
+        <input type="number" id="dacLoNum" min="0" max="1800" step="10">
+      </div>
+      <div class="kv">
+        <span>Window <b id="dacWin">–</b> mV</span>
+        <span>Common mode <b id="dacCm">–</b> mV</span>
+      </div>
+      <div class="warn-text hidden" id="dacWarn">Below 200 mV the DAC output buffer is not accurate.</div>
+    </div>
+
+    <div class="card">
+      <header><h2>Phase interpolators</h2><span class="sub">SHIFT up / down pulses · 8 positions</span>
+        <span class="spacer"></span><button class="btn sm" id="piResetBoth">Reset both</button></header>
+      <div id="piBlocks"></div>
+    </div>
+
+    <div class="card">
+      <header><h2>Error counters</h2><span class="sub">1 edge = 16 errors · ±15</span></header>
+      <div class="row">
+        <label class="inline">Window <input type="number" id="eomMs" value="100" min="1" max="60000"> ms</label>
+        <label class="inline" title="Optional: data rate, to show BER">Bit rate <input type="number" id="bitRate" placeholder="–" step="any" min="0"> Gb/s</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn primary" id="measureBtn">Measure</button>
+        <button class="btn" id="liveBtn">▶ Live</button>
+        <button class="btn sm" id="clearHist">Clear chart</button>
+        <span class="spacer"></span>
+        <span class="sub">inputs: <span class="lvl" id="lvlE"></span>E <span class="lvl" id="lvlL"></span>L</span>
+      </div>
+      <div class="readouts">
+        <div class="readout"><div class="sub">EARLY · A0</div><div class="big" id="eErr">–</div>
+          <div class="small" id="eRate">–</div></div>
+        <div class="readout late"><div class="sub">LATE · A1</div><div class="big" id="lErr">–</div>
+          <div class="small" id="lRate">–</div></div>
+      </div>
+      <div class="row sub" style="margin-bottom:4px"><span>Errors/s history</span><span class="spacer"></span><label class="inline"><input type="checkbox" id="histLog" checked> log</label></div>
+      <canvas class="chart" id="histChart" height="150"></canvas>
+    </div>
+
+    <div class="card">
+      <header><h2>Advanced</h2><span class="spacer"></span>
+        <button class="btn sm danger" id="defaultsBtn">Restore power-up defaults</button></header>
+      <h3>SHIFT pulse width</h3>
+      <div class="row" style="margin-bottom:14px">
+        <label class="inline">High <input type="number" id="wHigh" min="100" max="1000000"> ns</label>
+        <label class="inline">Low <input type="number" id="wLow" min="100" max="1000000"> ns</label>
+        <button class="btn sm" id="widthBtn">Apply</button>
+      </div>
+      <h3>Hold a SHIFT pin (scope checks)</h3>
+      <div class="row" id="pinRow" style="margin-bottom:6px"></div>
+      <div class="sub" style="margin-bottom:14px">Held pins are not tracked; reset the PI afterwards.</div>
+      <h3>Firmware console</h3>
+      <div class="console-out" id="consoleOut"></div>
+      <form class="row" id="consoleForm"><input type="text" id="consoleIn" placeholder="e.g. STATUS, HELP, EOM 500" style="flex:1"><button class="btn sm">Send</button></form>
+    </div>
+
+    <div class="card wide">
+      <header><h2>Activity</h2></header>
+      <div class="log" id="logBox"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ BUILDER -->
+<section id="tab-builder" class="hidden">
+  <div class="builder">
+    <div class="card lib">
+      <header><h2>Recipes</h2><span class="spacer"></span><button class="btn sm" id="newRecipe">+ New</button></header>
+      <div id="libList"></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+      <div class="card">
+        <header><h2 id="recipeTitle">Recipe</h2><span class="sub" id="recipeFile"></span><span class="spacer"></span>
+          <button class="btn sm" id="jsonToggle">Edit JSON</button>
+          <button class="btn sm" id="saveRecipe">Save</button>
+          <button class="btn sm" id="saveAsRecipe">Save as…</button>
+          <button class="btn sm danger" id="deleteRecipe">Delete</button>
+        </header>
+        <div class="meta-grid">
+          <label class="field"><span>Name</span><input type="text" id="rName"></label>
+          <div class="row">
+            <label class="field"><span>Bit rate (Gb/s, optional → BER)</span><input type="number" id="rBitRate" step="any" min="0"></label>
+            <label class="inline" style="margin-top:16px"><input type="checkbox" id="rRestore"> restore settings afterwards</label>
+          </div>
+          <label class="field full"><span>Description</span><textarea id="rDesc" rows="2"></textarea></label>
+        </div>
+      </div>
+      <div class="card">
+        <header><h2>Steps</h2><span class="sub">run top to bottom · sweeps repeat their body at every point</span></header>
+        <div id="stepsEditor"></div>
+        <textarea class="json hidden" id="jsonEditor" spellcheck="false"></textarea>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="validation spacer" id="validation">–</div>
+          <button class="btn primary" id="runBtn">▶ Run test</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ RESULTS -->
+<section id="tab-results" class="hidden">
+  <div class="grid">
+    <div class="card wide">
+      <div class="row">
+        <h2 id="resTitle">No data yet</h2><span class="sub" id="resSub"></span>
+        <span class="spacer"></span>
+        <a class="btn sm hidden" id="csvLink" target="_blank">Download CSV</a>
+        <button class="btn danger solid hidden" id="abortBtn">■ Abort</button>
+      </div>
+      <div class="progress" style="margin-top:10px"><div id="progBar"></div></div>
+    </div>
+    <div class="card wide">
+      <div class="row" style="margin-bottom:10px">
+        <label class="inline">Plot <select id="plotKind"><option value="line">Line</option><option value="heatmap">Heat map</option></select></label>
+        <label class="inline">X <select id="plotX"></select></label>
+        <label class="inline hm">Y <select id="plotY"></select></label>
+        <label class="inline hm">Color <select id="plotZ"></select></label>
+        <label class="inline"><input type="checkbox" id="plotLog"> log scale</label>
+        <span class="ychecks ln" id="plotYs"></span>
+      </div>
+      <div class="plot-wrap"><canvas class="chart" id="mainChart" height="420"></canvas><div class="tip hidden" id="tip"></div></div>
+    </div>
+    <div class="card span2">
+      <header><h2>Data</h2><span class="sub" id="rowCount"></span></header>
+      <div class="table-wrap"><table class="data" id="dataTable"></table></div>
+    </div>
+    <div class="card">
+      <header><h2>Saved results</h2><span class="spacer"></span><button class="btn sm" id="resRefresh">↻</button></header>
+      <div id="resList" style="max-height:340px;overflow:auto"></div>
+    </div>
+  </div>
+</section>
+</main>
+<div class="toast hidden" id="toast"></div>
+<script src="plot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

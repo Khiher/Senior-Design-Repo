@@ -1,0 +1,52 @@
+{
+  "name": "PI SHIFT up/down integrity",
+  "description": "Steps the Early PI up 0->7 and back down 7->0 one position at a time, measuring at each. Matching counts on the way up and down show SHIFT pulses are not being missed. Change the axis var to pi_late to test the Late PI.",
+  "restore": true,
+  "steps": [
+    {
+      "type": "pi_reset",
+      "pi": "early"
+    },
+    {
+      "type": "sweep",
+      "mode": "grid",
+      "settle_ms": 2,
+      "axes": [
+        {
+          "var": "pi_early",
+          "values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0
+          ]
+        }
+      ],
+      "body": [
+        {
+          "type": "measure",
+          "ms": 200
+        }
+      ]
+    }
+  ],
+  "plot": {
+    "kind": "line",
+    "x": "index",
+    "y": [
+      "early_errors"
+    ]
+  }
+}
