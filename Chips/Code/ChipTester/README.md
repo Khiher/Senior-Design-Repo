@@ -86,6 +86,12 @@ the chip board.
 | LATE_ERR | **A1** | PA1 | in | Late error output. 1 rising edge = 16 errors |
 | GND | any GND | | | **Must be shared with the chip board** |
 
+**SHIFT and DIR are open-drain.** The NUCLEO only pulls D6–D9 low; it never drives them
+high. Wire each one straight to the chip (no level shifter) and add a **1–2.2 kΩ pull-up
+from each line to the chip's 1.8 V supply**, so the lines swing 0–1.8 V. Without the
+pull-ups the lines never go high and the PIs don't step. To drive 3.3 V push-pull instead,
+set `PI_OUTPUT_MODE` to `GPIO_MODE_OUTPUT_PP` in `firmware/include/board.h` and reflash.
+
 USB goes into the **ST-LINK mini-USB connector** at the top of the board (CN1). It also
 powers the board. Leave both **CN2** jumpers and **JP5 = U5V** in their factory positions.
 

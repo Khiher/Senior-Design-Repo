@@ -14,6 +14,7 @@
  *   PI_E_DIR      D7      PA8   out   Early PI  DIR   (high = down, low = up)
  *   PI_L_SHIFT    D8      PA9   out   Late PI   SHIFT
  *   PI_L_DIR      D9      PC7   out   Late PI   DIR
+ *   (SHIFT/DIR are open-drain, see PI_OUTPUT_MODE: pull each up to 1.8 V externally)
  *   EARLY_ERR     A0      PA0   in    TIM2_ETR  edge counter  (1 edge = 16 errors)
  *   LATE_ERR      A1      PA1   in    TIM5_CH2  edge counter  (1 edge = 16 errors)
  *   Host UART     -       PA2/3       USART2 -> ST-LINK virtual COM port, 115200 8N1
@@ -55,6 +56,9 @@
 #define PI_WIDTH_MAX_NS     1000000u
 #define CHIP_STARTUP_MS     10u          /* let the chip's clock start before reset */
 
+#define PI_OUTPUT_MODE      GPIO_MODE_OUTPUT_OD  /* SHIFT/DIR are open-drain: the MCU only pulls low.
+                                          Each line needs an external pull-up (1-2.2 kOhm) to the
+                                          chip's 1.8 V supply. GPIO_MODE_OUTPUT_PP = 3.3 V push-pull. */
 #define PI_DIR_DOWN_LEVEL   1            /* DIR level that makes SHIFT step DOWN (chip: high = down) */
 #define PI_E_SHIFT_PORT     GPIOB
 #define PI_E_SHIFT_PIN      GPIO_PIN_10  /* D6 */

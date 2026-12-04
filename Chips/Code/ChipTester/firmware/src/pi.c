@@ -46,7 +46,7 @@ void pi_init(void)
 {
     GPIO_InitTypeDef g = {0};
 
-    g.Mode = GPIO_MODE_OUTPUT_PP;
+    g.Mode = PI_OUTPUT_MODE;
     g.Pull = GPIO_NOPULL;
     g.Speed = GPIO_SPEED_FREQ_HIGH;
     for (int i = 0; i < PI_COUNT; i++) {
